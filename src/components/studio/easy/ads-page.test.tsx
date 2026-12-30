@@ -423,6 +423,8 @@ describe("pick", () => {
     await tick(20);
     // ★Owner, 2026-12-30: an ad that is not ticked is never faded, greyed or dimmed.
     for (const el of host.querySelectorAll('[role="group"] div, [role="group"] button, [role="group"] img')) expect(el.getAttribute("class") ?? "").not.toMatch(/opacity|grayscale|brightness|saturate/);
+    // ★No tick touches a heart: only the paid press does.
+    expect(sent("POST", /\/shortlist$/)).toHaveLength(0);
     await press(/Skip editing · 800 Peaks/);
     const made = sent("POST", /\/v1\/creative\/finals$/);
     expect(made).toHaveLength(1);
@@ -917,7 +919,7 @@ describe("the steps: Pick, Edit, Post", () => {
     await tick(30);
   };
 
-  it("Continue is free: it shortlists the ticked ads and nothing else, and opens Edit with them in a row", async () => {
+  it("Continue is free and touches nothing: Edit opens with the ticked ads in a row", async () => {
     await atPick();
     expect(stepNow()).toBe("1. Pick");
     await tick2();
@@ -926,7 +928,7 @@ describe("the steps: Pick, Edit, Post", () => {
     expect(stepNow()).toBe("2. Edit");
     expect(text()).toContain("Edit your ads: 1 of 2");
     expect(rows()).toEqual(["Our pickEditing now", "Ad 2To look at"]);
-    expect(hearts()).toEqual([["v1", true], ["v2", true]]);
+    expect(hearts()).toEqual([]);
     expect(made()).toHaveLength(0);
     expect(text()).toContain("Nothing is charged for this step. Your edits save by themselves.");
     expect(document.activeElement?.id).toBe("studio-easy-edit");
@@ -938,8 +940,10 @@ describe("the steps: Pick, Edit, Post", () => {
     expect(text()).toContain("Edit your ads: 2 of 2");
     expect(rows()).toEqual(["Our pick✓ Ready", "Ad 2Editing now"]);
     expect(made()).toHaveLength(0);
+    expect(hearts()).toEqual([]);
     await press(/^Make both in full quality · 800 Peaks$/);
     await tick(30);
+    expect(hearts()).toEqual([["v1", true], ["v2", true]]);
     expect(made()).toHaveLength(1);
     expect((made()[0]!.body as { items: Obj[] }).items.map((i) => i.previewId)).toEqual(["v1", "v2"]);
     expect(stepNow()).toBe("3. Post");
@@ -957,11 +961,11 @@ describe("the steps: Pick, Edit, Post", () => {
     expect(button(/^Make it in full quality · 400 Peaks$/)).toBeTruthy();
   });
 
-  it("leaves one out: its heart comes off, and Back keeps the rest ticked", async () => {
+  it("leaves one out, and Back keeps the rest ticked", async () => {
     await atEdit2();
     await press(/^Leave this one out$/);
     await tick(20);
-    expect(hearts().at(-1)).toEqual(["v1", false]);
+    expect(hearts()).toEqual([]);
     expect(rows()).toEqual([]);
     expect(button(/^Make it in full quality/)).toBeTruthy();
     await press(/^Back to the four ads$/);
@@ -1120,7 +1124,6 @@ describe("the button words", () => {
 });
 
 const finalsMade = () => sent("POST", /\/v1\/creative\/finals$/);
-const unhearted = () => sent("POST", /\/shortlist$/).filter((c) => !(c.body as { on: boolean }).on).map((c) => c.path.split("/")[5]);
 const atEditTwo = async () => {
   await atPick();
   await act(async () => boxes()[0]!.click());
@@ -1245,26 +1248,6 @@ describe("after the press", () => {
   });
 });
 
-describe("hearts this flow gave", () => {
-  it("come off when the ad is unticked, and no others do", async () => {
-    view = { ...ready(), previews: [preview(0), preview(1, { state: "shortlisted", liked: true }), preview(2), preview(3)] };
-    store.set("studio.easy.u1.b1", JSON.stringify({ plan: PLAN, creativeId: "c1", asked: true }));
-    await mount();
-    await tick(20);
-    await act(async () => boxes()[0]!.click());
-    await tick(10);
-    await press(/^Continue with 2 ads$/);
-    await tick(30);
-    await press(/^Back to the four ads$/);
-    await act(async () => boxes()[1]!.click());
-    await tick(20);
-    expect(unhearted()).toEqual([]);
-    await act(async () => boxes()[0]!.click());
-    await tick(20);
-    expect(unhearted()).toEqual(["v1"]);
-  });
-});
-
 describe("designed button words", () => {
   it("keeps the field after it was emptied and opened again, with colours like the small line", async () => {
     view = ready();
@@ -1282,59 +1265,7 @@ describe("designed button words", () => {
   });
 });
 
-const hearted = () => previews().filter((x) => x.state === "shortlisted").map((x) => x.id);
-const twoWithOwnHeart = async (own: "v1" | "v2") => {
-  view = ready();
-  setPreview(own, { state: "shortlisted", liked: true });
-  store.set("studio.easy.u1.b1", JSON.stringify({ plan: PLAN, creativeId: "c1", asked: true }));
-  await mount();
-  await tick(20);
-  await act(async () => boxes()[own === "v1" ? 1 : 0]!.click());
-  await tick(20);
-  await press(/^Continue with 2 ads$/);
-  await tick(30);
-};
-
-describe("hearts and retries", () => {
-  it("leaving one out keeps a heart the merchant gave", async () => {
-    await twoWithOwnHeart("v1");
-    await press(/^Leave this one out$/);
-    await tick(20);
-    expect(unhearted()).toEqual([]);
-    expect(hearted()).toContain("v1");
-  });
-
-  it("an untick before the heart has been answered still takes it off", async () => {
-    await atPick();
-    const slow = held();
-    holdHeart = slow.promise;
-    await act(async () => boxes()[0]!.click());
-    await press(/^Continue with the ticked one$/);
-    await press(/^Back to the four ads$/);
-    await act(async () => boxes()[0]!.click());
-    await tick(20);
-    holdHeart = null;
-    await slow.go();
-    expect(unhearted()).toEqual(["v1"]);
-    expect(hearted()).toEqual([]);
-  });
-
-  it("the merchant's own heart is not ours after an edit lapsed it", async () => {
-    await twoWithOwnHeart("v1");
-    lapses = true;
-    await press(/Change the words/);
-    await tick(20);
-    await type(headlineBox(), "New words");
-    await wait(900);
-    await press(/^This one is ready\. Next ad$/);
-    await tick(20);
-    lapses = false;
-    await press(/^Back to the four ads$/);
-    await act(async () => boxes()[0]!.click());
-    await tick(20);
-    expect(unhearted()).toEqual([]);
-  });
-
+describe("retries", () => {
   it("a tick after a refused Skip editing drops its Try again, which held the old ticks", async () => {
     await atPick();
     await act(async () => boxes()[0]!.click());
@@ -1389,5 +1320,139 @@ describe("hearts and retries", () => {
     expect((button(/^Move or resize/) as HTMLButtonElement).disabled).toBe(true);
     holdTweak = null;
     await slow.go();
+  });
+});
+
+const heartCalls = () => sent("POST", /\/shortlist$/).map((c) => [c.path.split("/")[5], (c.body as { on: boolean }).on]);
+const session = () => JSON.parse(store.get("studio.easy.u1.b1")!) as Obj;
+
+describe("the only heart the flow gives is inside the paid press", () => {
+  it("ticking, unticking, Continue, ready, leaving out and Back change no heart, the merchant's own included", async () => {
+    view = ready();
+    setPreview("v2", { state: "shortlisted", liked: true });
+    store.set("studio.easy.u1.b1", JSON.stringify({ plan: PLAN, creativeId: "c1", asked: true }));
+    await mount();
+    await tick(20);
+    await act(async () => boxes()[0]!.click());
+    await tick(20);
+    await press(/^Continue with 2 ads$/);
+    await tick(30);
+    await press(/^This one is ready\. Next ad$/);
+    await press(/^Leave this one out$/);
+    await tick(20);
+    await press(/^Back to the four ads$/);
+    await act(async () => boxes()[0]!.click());
+    await tick(20);
+    expect(heartCalls()).toEqual([]);
+  });
+
+  it("the press hearts just the bought ads that lack one", async () => {
+    view = ready();
+    setPreview("v2", { state: "shortlisted", liked: true });
+    store.set("studio.easy.u1.b1", JSON.stringify({ plan: PLAN, creativeId: "c1", asked: true }));
+    await mount();
+    await tick(20);
+    await act(async () => boxes()[0]!.click());
+    await tick(20);
+    await press(/^Skip editing · 800 Peaks$/);
+    await tick(30);
+    expect(heartCalls()).toEqual([["v1", true]]);
+    expect(finalsMade()).toHaveLength(1);
+  });
+
+  it("a refused press leaves the heart it gave", async () => {
+    await atEditTwo();
+    await press(/^This one is ready\. Next ad$/);
+    finalsError = new ApiError("INTERNAL", "Something went wrong.", 500);
+    await press(/^Make both in full quality/);
+    await tick(30);
+    expect(heartCalls()).toEqual([["v1", true], ["v2", true]]);
+  });
+
+  it("loads a session kept with the old heart lists", async () => {
+    view = ready();
+    store.set("studio.easy.u1.b1", JSON.stringify({ plan: PLAN, creativeId: "c1", asked: true, hearted: ["v1"], own: ["v2"], ticks: ["v1"], round: { step: "edit", picked: ["v1"], ready: [], current: "v1" } }));
+    await mount();
+    await tick(30);
+    expect(text()).toContain("Edit your ad");
+    await press(/^Back to the four ads$/);
+    await act(async () => boxes()[0]!.click());
+    await tick(20);
+    expect(heartCalls()).toEqual([]);
+    expect(session().ticks).toEqual([]);
+  });
+});
+
+describe("leaving the page stops the press that was on its way", () => {
+  /** Leaves, lets the slow answer come, and comes back so the after-each has a page to take down. */
+  const leaveThen = async (go: () => Promise<void>) => {
+    await act(async () => root.unmount());
+    host.remove();
+    await go();
+    await mount();
+  };
+
+  it("while the edits are being saved: nothing is bought and no heart is given", async () => {
+    await atEditTwo();
+    await press(/^This one is ready\. Next ad$/);
+    await press(/Change the words/);
+    await tick(20);
+    const slow = held();
+    holdTweak = slow.promise;
+    await type(headlineBox(), "Typed just before");
+    await press(/^Make both in full quality/);
+    holdTweak = null;
+    await leaveThen(slow.go);
+    expect(finalsMade()).toHaveLength(0);
+    expect(heartCalls()).toEqual([]);
+  });
+
+  it("while another ad's edits are being saved for Skip editing: nothing is bought", async () => {
+    await atEdit();
+    const slow = held();
+    holdTweak = slow.promise;
+    await type(headlineBox(), "Typed just before");
+    await press(/^Back to the four ads$/);
+    await press(/^Skip editing/);
+    holdTweak = null;
+    await leaveThen(slow.go);
+    expect(finalsMade()).toHaveLength(0);
+    expect(heartCalls()).toEqual([]);
+  });
+
+  it("while the heart is being given: nothing is bought", async () => {
+    await atPick();
+    const slow = held();
+    holdHeart = slow.promise;
+    await press(/^Skip editing/);
+    holdHeart = null;
+    await leaveThen(slow.go);
+    expect(finalsMade()).toHaveLength(0);
+  });
+
+  it("while the edits before a lift are being saved: nothing is opened", async () => {
+    await atEdit();
+    const slow = held();
+    holdTweak = slow.promise;
+    await type(headlineBox(), "Typed just before");
+    await press(/^Move or resize/);
+    holdTweak = null;
+    await leaveThen(slow.go);
+    expect(sent("POST", /\/open$/)).toHaveLength(1);
+  });
+
+  it("on the classic page too", async () => {
+    designed = false;
+    view = creative({ brief: { productIds: ["p1"], count: 4, format: "feed" }, status: "previews_ready", previews: [0, 1].map((i) => preview(i, { ad: null })) });
+    store.set("studio.easy.u1.b1", JSON.stringify({ plan: PLAN, creativeId: "c1", asked: true }));
+    await mount();
+    await tick(20);
+    const slow = held();
+    holdHeart = slow.promise;
+    await press(/^Use this/);
+    expect(heartCalls()).toHaveLength(1);
+    holdHeart = null;
+    await leaveThen(slow.go);
+    expect(finalsMade()).toHaveLength(0);
   });
 });

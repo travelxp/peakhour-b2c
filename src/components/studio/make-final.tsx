@@ -16,9 +16,9 @@ import { ComingSoon } from "@/components/studio/coming-soon";
 import { useFinalPrice, type PriceItem } from "@/hooks/use-final-price";
 import { wordsStuck } from "@/lib/studio-stuck";
 import { useIsMobile } from "@/hooks/use-mobile";
-import { useMakeFinals, useShortlist, useStudioAbilities } from "@/hooks/use-studio-flow";
+import { FLOW_KEYS, useMakeFinals, useShortlist, useStudioAbilities } from "@/hooks/use-studio-flow";
 import { useStudioAvailability } from "@/hooks/use-studio";
-import type { ShortlistItem } from "@/lib/api/creative-studio";
+import { studioApi, type ShortlistItem } from "@/lib/api/creative-studio";
 import { shownPeaks } from "@/lib/studio-peaks";
 import { STUDIO_COPY } from "@/lib/studio-copy";
 import {
@@ -114,6 +114,11 @@ export function MakeFinalBarView({ count, final, quote, canMake, onMake }: MakeF
   );
 }
 
+export interface Stopped {
+  item?: ShortlistItem;
+  line: string;
+}
+
 export interface MakeFinalSheetViewProps {
   items: ShortlistItem[];
   selected: ReadonlySet<string>;
@@ -126,8 +131,10 @@ export interface MakeFinalSheetViewProps {
   refusal?: StudioRefusal;
   /** An item among the ticked has its words set again first. */
   resets?: boolean;
-  /** A ticked designed ad with a change that was not saved. */
-  unsaved?: { item: ShortlistItem; line: string };
+  /** Why nothing was bought: a ticked designed ad with a change that was not saved, or one that is not as it was shown. `item`: the one to open. */
+  stopped?: Stopped;
+  /** "Edit this one" was pressed. */
+  onEdit?: () => void;
   makeInstead?: { label: string; onPress: () => void };
   /** The Peaks ran short part way: how many were started, and the rest were not. */
   startedShort?: number;
@@ -180,12 +187,18 @@ export function MakeFinalSheetView(p: MakeFinalSheetViewProps) {
           )}
           {p.resets && <p className="text-sm">{S.resetNote}</p>}
           {p.startedShort !== undefined && <p role="status" className="text-sm">{S.shortSome(p.startedShort)}</p>}
-          {p.unsaved && (
+          {p.stopped && (
             <div role="alert" className="flex flex-wrap items-center gap-2 text-sm">
-              <span>{p.unsaved.line}</span>
-              <Button asChild variant="outline" className="h-11">
-                <Link href={STUDIO_PATHS.editAd(p.unsaved.item.creativeId, p.unsaved.item.previewId)}>{S.editAd}</Link>
-              </Button>
+              <span>
+                <PeaksText>{p.stopped.line}</PeaksText>
+              </span>
+              {p.stopped.item && (
+                <Button asChild variant="outline" className="h-11">
+                  <Link href={STUDIO_PATHS.editAd(p.stopped.item.creativeId, p.stopped.item.previewId)} onClick={p.onEdit}>
+                    {S.editAd}
+                  </Link>
+                </Button>
+              )}
             </div>
           )}
           {p.refusal && <RefusalNote refusal={p.refusal} onRetry={p.onConfirm} onRequote={p.onClearRefusal} makeInstead={p.makeInstead} />}
@@ -246,13 +259,24 @@ export function MakeFinalSheet({
   const [short, setShort] = useState<number | undefined>();
   const [off, setOff] = useState(false);
   const qc = useQueryClient();
-  const [checking, setChecking] = useState(false);
-  /** The designed ad whose change was not saved: nothing is bought until it is looked at. */
-  const [unsaved, setUnsaved] = useState<{ item: ShortlistItem; line: string } | undefined>();
-  const shown = useRef(open);
-  useEffect(() => {
-    shown.current = open;
-  }, [open]);
+  /** The press whose checks are running. */
+  const [checking, setChecking] = useState<number>();
+  const [stopped, setStopped] = useState<Stopped>();
+  // ★A PRESS THE MERCHANT TOOK BACK BUYS NOTHING. Each press has an id; closing, opening again, opening an ad and leaving the page each move it on.
+  const pressId = useRef(0);
+  useEffect(() => () => void pressId.current++, [open]);
+  // Closed or opened again by whoever holds the sheet: nothing of the press before is left on it.
+  const [wasOpen, setWasOpen] = useState(open);
+  if (wasOpen !== open) {
+    setWasOpen(open);
+    setChecking(undefined);
+    setStopped(undefined);
+  }
+  const cancelPress = () => {
+    pressId.current++;
+    setChecking(undefined);
+    setStopped(undefined);
+  };
   // All ticked by default; unticking is remembered until the sheet closes. The first MAX_FINALS_PER_PRESS fit one press.
   // Only what is still waiting counts: a preview that left the shortlist since it was ticked (a teammate, a press that started) drops out of the count and the price.
   const chosen = chosenForFinal(items, picked);
@@ -268,35 +292,61 @@ export function MakeFinalSheet({
     setPicked(null);
     setRefusal(undefined);
     setShort(undefined);
-    setUnsaved(undefined);
+    cancelPress();
   };
 
-  /** ★NOTHING IS BOUGHT PAST A CHANGE THAT IS NOT SAVED, from wherever it is pressed: the first designed ad with one. (Loaded when pressed, not with the page.) */
-  const firstUnsaved = async () => {
+  /**
+   * ★NOTHING IS BOUGHT PAST A CHANGE, from wherever it is pressed: a designed ad's unsaved edits are saved, then each look is read again. Any one that is not as it was
+   * shown stops the whole press and is named, so one changed ad never fails the others without saying why. (Loaded when pressed, not with the page.)
+   */
+  const check = async (): Promise<Stopped | undefined> => {
     const ads = chosen.filter((i) => i.ad);
     if (ads.length === 0) return undefined;
     const { editorFor } = await import("@/hooks/use-ad-edits");
     const saved = await Promise.all(ads.map((i) => editorFor(qc, i.creativeId, i.previewId).flush()));
-    const item = ads.find((_, k) => !saved[k]);
-    if (!item) return undefined;
-    const { ADS_COPY } = await import("@/lib/studio-easy-copy");
-    return { item, line: ADS_COPY.blockedUnsaved(item.headline || S.untitled) };
+    const unsaved = ads.find((_, k) => !saved[k]);
+    if (unsaved) {
+      const { ADS_COPY } = await import("@/lib/studio-easy-copy");
+      return { item: unsaved, line: ADS_COPY.blockedUnsaved(unsaved.headline || S.untitled) };
+    }
+    const views = new Map(await Promise.all([...new Set(ads.map((i) => i.creativeId))].map(async (id) => [id, await studioApi.creative(id)] as const)));
+    let priceChanged = false;
+    for (const item of ads) {
+      const look = views.get(item.creativeId)?.previews.find((x) => x.id === item.previewId);
+      const named = (why: string) => `${item.headline || S.untitled}: ${why}`;
+      // The heart lapsed (a link approval ended): it is the merchant's to give again.
+      if (look && (look.state === "ready" || (look.state === "shortlisted" && !look.liked))) return { line: named(STUDIO_COPY.refusal.notApproved) };
+      if (look?.state !== "shortlisted") return { line: named(STUDIO_COPY.refusal.conflict) };
+      if (wordsStuck(look.ad)) return { item, line: named(look.ad!.finalRefused!.message) };
+      // The words are set again, at their price, for an ad that did not need it when the price was shown (or the other way round).
+      if (!!look.ad?.needsReset !== (!!item.ad?.needsReset && !wordsStuck(item.ad))) priceChanged = true;
+    }
+    return priceChanged ? { line: STUDIO_COPY.refusal.priceChangedNoFigure } : undefined;
   };
 
   const confirm = async () => {
-    if (checking) return;
+    if (checking !== undefined) return;
+    const mine = ++pressId.current;
+    const gone = () => pressId.current !== mine;
     setRefusal(undefined);
-    setUnsaved(undefined);
-    setChecking(true);
-    let stop: Awaited<ReturnType<typeof firstUnsaved>>;
+    setStopped(undefined);
+    setChecking(mine);
+    let stop: Stopped | undefined;
     try {
-      stop = await firstUnsaved();
+      stop = await check();
+    } catch (e) {
+      // ★A check that could not be made is not a yes: nothing is bought, and it can be tried again.
+      if (!gone()) setRefusal(studioRefusal(e, "Making a final"));
+      return;
     } finally {
-      setChecking(false);
+      setChecking((c) => (c === mine ? undefined : c));
     }
-    if (stop) return setUnsaved(stop);
-    // Closed while the edits were being saved: nothing is bought.
-    if (!shown.current) return;
+    if (gone()) return;
+    if (stop) {
+      // What is on the sheet, and its price, are read again.
+      for (const key of [FLOW_KEYS.shortlist, FLOW_KEYS.batch, FLOW_KEYS.creative]) void qc.invalidateQueries({ queryKey: [key] });
+      return setStopped(stop);
+    }
     make.mutate(
       { items: chosen.map((i) => ({ creativeId: i.creativeId, previewId: i.previewId })), quoteToken: quote.quote?.token, ...(reset.token ? { wordsToken: reset.token } : {}) },
       {
@@ -345,7 +395,7 @@ export function MakeFinalSheet({
             else next.add(id);
             setPicked(next);
             setRefusal(undefined);
-            setUnsaved(undefined);
+            setStopped(undefined);
           }}
           final={off ? "off" : "on"}
           quote={{
@@ -354,8 +404,12 @@ export function MakeFinalSheet({
             free: quote.quote?.free,
           }}
           left={left}
-          pending={make.isPending || checking}
-          unsaved={unsaved}
+          pending={make.isPending || checking !== undefined}
+          stopped={stopped}
+          onEdit={() => {
+            clear();
+            onOpenChange(false);
+          }}
           refusal={refusal}
           resets={reset.count > 0}
           makeInstead={
@@ -371,7 +425,10 @@ export function MakeFinalSheet({
           }
           startedShort={short}
           onConfirm={confirm}
-          onCancel={() => onOpenChange(false)}
+          onCancel={() => {
+            cancelPress();
+            onOpenChange(false);
+          }}
           onClearRefusal={() => setRefusal(undefined)}
         />
         <SheetFooter className="p-0 pb-[env(safe-area-inset-bottom)]" />

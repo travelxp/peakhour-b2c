@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createRoot, type Root } from "react-dom/client";
-import { act } from "react";
+import { act, useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ApiError } from "@/lib/api";
 
@@ -12,15 +12,28 @@ type Obj = Record<string, unknown>;
 let view: Obj;
 let refuse: Error | null = null;
 let tweakFails = false;
+/** Holds the answer to a tweak until the test lets it go. */
+let holdTweak: Promise<void> | null = null;
+/** The read of the creative does not come through. */
+let readFails = false;
 const shortItem = { creativeId: "c1", previewId: "v1", state: "shortlisted", kind: "image" as const, format: "feed" as const, headline: "H", productTitle: null, thumbUrl: null, likedAt: null, lapsed: false, waitingLong: false, ad: { needsReset: true } };
 const batch = { id: "b1", status: "ready", quote: null, products: 1, done: 1, failedProducts: 0, creatives: ["c1"], previews: [{ id: "v1", creativeId: "c1", state: "shortlisted", liked: true, index: 0, thumbUrl: null, productTitle: "Hamper", headline: "H", lapsed: false, ad: { needsReset: true } }] };
+
+/** What the api holds of these ads now: hearted unless said otherwise. */
+const looks = (...ads: Array<[string, boolean, Obj?]>): Obj => ({ id: "c1", previews: ads.map(([id, needsReset, over]) => ({ id, state: "shortlisted", liked: true, layoutVersion: 1, ad: { stage: "done", needsReset }, ...over })) });
 
 async function route(method: string, path: string, body?: unknown, headers?: Record<string, string>): Promise<unknown> {
   calls.push({ method, path, body, headers });
   const [p, qs] = path.split("?") as [string, string?];
   const q = new URLSearchParams(qs);
   if (p === "/v1/creative/studio/availability") return { capabilities: { previews: "on", final: "on" }, designedAds: "on", settings: {} };
-  if (p === "/v1/creative/c1") return view;
+  if (p === "/v1/creative/c1") {
+    if (readFails) throw new ApiError("SERVER", "boom", 500);
+    return view;
+  }
+  if (/\/tweak$/.test(p) && holdTweak) await holdTweak;
+  // As the api answers: the look it left, so what was done counts as saved.
+  if (/\/tweak$/.test(p) && holdTweak) return { layoutVersion: 2, lapsed: false, approval: { lookApproved: false }, preview: { id: "v1", layoutVersion: 2, state: "shortlisted", liked: true, ad: { stage: "done", needsReset: false } } };
   if (/\/tweak$/.test(p) && tweakFails) throw new ApiError("SERVER", "boom", 500);
   if (p === "/v1/creative/c1/quote") return { main: { action: q.get("kind"), peaks: 190, token: `q-${q.get("kind")}`, expiresAt: Date.now() + 900_000 }, cutout: null, totalPeaks: 190 };
   if (p === "/v1/peaks/quote") return { action: "creative.make_final", peaks: 400 * Number(q.get("units") ?? 1), units: Number(q.get("units") ?? 1), token: "final", expiresAt: Date.now() + 900_000, free: false };
@@ -82,6 +95,9 @@ beforeEach(() => {
   window.matchMedia ??= ((q: string) => ({ matches: false, media: q, addEventListener: () => {}, removeEventListener: () => {} })) as never;
   calls.length = 0;
   tweakFails = false;
+  holdTweak = null;
+  readFails = false;
+  view = looks(["v1", true]);
 });
 afterEach(async () => {
   await act(async () => root.unmount());
@@ -177,6 +193,7 @@ describe("every price of a designed ad holds its words", () => {
   it("offers as many as the balance covers, counting each one's own price and taking those without words first", async () => {
     const of = (previewId: string, needsReset: boolean) => ({ ...shortItem, previewId, state: "shortlisted" as const, ad: { needsReset } });
     refuse = new ApiError("CREDITS_EXHAUSTED", "out", 402, undefined, { needed: 1390, remaining: 850 });
+    view = looks(["v1", true], ["v2", false], ["v3", false]);
     await mount(<MakeFinalSheet open onOpenChange={() => {}} items={[of("v1", true), of("v2", false), of("v3", false)]} onNotReleased={() => {}} />);
     await act(async () => button(/1,390 Peaks/)!.click());
     await tick();
@@ -208,5 +225,148 @@ describe("an ad with a change that was not saved", () => {
     expect(calls.some((c) => c.path === "/v1/creative/finals")).toBe(false);
     expect(text()).toContain("A change on H wasn’t saved. Check it, then press again.");
     expect([...document.body.querySelectorAll("a")].map((a) => a.getAttribute("href"))).toContain("/dashboard/studio?edit=c1&ad=v1");
+  });
+});
+
+const item = (over: Obj = {}) => ({ ...shortItem, state: "shortlisted" as const, ad: { needsReset: false }, ...over });
+const finalsSent = () => calls.filter((c) => c.path === "/v1/creative/finals");
+const sheet = (props: Partial<React.ComponentProps<typeof MakeFinalSheet>> = {}) => <MakeFinalSheet open onOpenChange={() => {}} items={[item()]} onNotReleased={() => {}} {...props} />;
+
+describe("the looks are read again before anything is bought", () => {
+  beforeEach(() => {
+    view = looks(["v1", false]);
+  });
+  const pressIt = async () => {
+    await mount(sheet());
+    await act(async () => button(/400 Peaks/)!.click());
+    await tick(60);
+  };
+
+  it("buys when nothing changed", async () => {
+    await pressIt();
+    expect(finalsSent()).toHaveLength(1);
+  });
+
+  it("stops and names an ad whose heart lapsed", async () => {
+    view = looks(["v1", false, { state: "ready", liked: false }]);
+    await pressIt();
+    expect(finalsSent()).toHaveLength(0);
+    expect(text()).toContain("H: Tap the heart on a preview to approve its look first.");
+  });
+
+  it("stops and names an ad that is no longer waiting", async () => {
+    view = looks(["v1", false, { state: "finalizing" }]);
+    await pressIt();
+    expect(finalsSent()).toHaveLength(0);
+    expect(text()).toContain("H: This was just changed by someone else. Showing the latest.");
+  });
+
+  it("stops and gives an ad's own reason when its words no longer fit", async () => {
+    view = looks(["v1", true, { ad: { needsReset: true, finalRefused: { code: "AD_WORDS_TOO_LONG", message: "Shorten them." } } }]);
+    await pressIt();
+    expect(finalsSent()).toHaveLength(0);
+    expect(text()).toContain("H: Shorten them.");
+  });
+
+  it("asks for a new press when what the price is for changed", async () => {
+    view = looks(["v1", true]);
+    await pressIt();
+    expect(finalsSent()).toHaveLength(0);
+    expect(text()).toContain("The price changed. Check the new price, then press again.");
+  });
+
+  it("says it could not be done, with Try again, when the read fails", async () => {
+    readFails = true;
+    await pressIt();
+    expect(finalsSent()).toHaveLength(0);
+    expect(button(/^Try again$/)).toBeTruthy();
+    readFails = false;
+    await act(async () => button(/^Try again$/)!.click());
+    await tick(60);
+    expect(finalsSent()).toHaveLength(1);
+  });
+
+  it("says it could not be done when saving the edits throws", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const spy = vi.spyOn(editorFor(client, "c1", "v1"), "flush").mockRejectedValueOnce(new TypeError("Failed to fetch dynamically imported module"));
+    await mount(sheet(), client);
+    await act(async () => button(/400 Peaks/)!.click());
+    await tick(60);
+    expect(finalsSent()).toHaveLength(0);
+    expect(button(/^Try again$/)).toBeTruthy();
+    spy.mockRestore();
+  });
+
+  it("asks nothing more for a picture that is not a designed ad", async () => {
+    await mount(sheet({ items: [item({ ad: null })] }));
+    await act(async () => button(/400 Peaks/)!.click());
+    await tick(60);
+    expect(calls.some((c) => c.path === "/v1/creative/c1")).toBe(false);
+    expect(finalsSent()).toHaveLength(1);
+  });
+});
+
+describe("a press the merchant took back", () => {
+  let shut = 0;
+  let setOpen: (o: boolean) => void = () => {};
+  function Held() {
+    const [open, set] = useState(true);
+    setOpen = set;
+    return sheet({ open, onOpenChange: (o) => (o || shut++, set(o)) });
+  }
+  /** Pressed while a change is still being saved. */
+  const pressSlowly = async () => {
+    view = looks(["v1", false]);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    let go = () => {};
+    holdTweak = new Promise<void>((r) => (go = r));
+    editorFor(client, "c1", "v1").move("headline", 0.2, 0.2);
+    shut = 0;
+    await mount(<Held />, client);
+    await act(async () => button(/400 Peaks/)!.click());
+    await tick();
+    return async () => {
+      await act(async () => go());
+      await tick(60);
+    };
+  };
+
+  it("by Cancel: nothing is bought", async () => {
+    const go = await pressSlowly();
+    await act(async () => button(/^Cancel$/)!.click());
+    await go();
+    expect(finalsSent()).toHaveLength(0);
+  });
+
+  it("by closing and opening it again: nothing is bought, and it can be pressed", async () => {
+    const go = await pressSlowly();
+    await act(async () => setOpen(false));
+    await act(async () => setOpen(true));
+    await tick();
+    expect(button(/400 Peaks/)!.disabled).toBe(false);
+    await go();
+    expect(finalsSent()).toHaveLength(0);
+  });
+
+  it("by leaving the page: nothing is bought", async () => {
+    const go = await pressSlowly();
+    await act(async () => root.unmount());
+    await go();
+    expect(finalsSent()).toHaveLength(0);
+  });
+});
+
+describe("the way to the ad that stopped a press", () => {
+  it("closes the sheet", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    tweakFails = true;
+    editorFor(client, "c1", "v1").move("headline", 0.2, 0.2);
+    const onOpenChange = vi.fn();
+    await mount(sheet({ onOpenChange }), client);
+    await act(async () => button(/400 Peaks/)!.click());
+    await tick(60);
+    await act(async () => [...document.body.querySelectorAll("a")].find((a) => a.textContent === "Edit this one")!.click());
+    await tick();
+    expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 });

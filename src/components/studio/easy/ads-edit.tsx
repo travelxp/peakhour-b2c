@@ -301,10 +301,16 @@ export function AdsEdit(p: AdsEditProps) {
   const check = checkLine(state, ad, lines.includes("offer") ? value("offer") : null, value("headline"), lines.includes("cta") ? value("cta") : null);
   const changed = preview.canUndo || Object.keys(state.typed).length > 0;
   const boxId = useId();
+  // ★A screen that was left presses nothing when the saving it waited for comes through: the press for full quality is paid.
+  const gone = useRef(false);
+  useEffect(() => {
+    gone.current = false;
+    return () => void (gone.current = true);
+  }, []);
   const use = async () => {
     setUsing(true);
     try {
-      if (await editor.flush()) (p.nextAd ? p.onNext : p.onUse)();
+      if ((await editor.flush()) && !gone.current) (p.nextAd ? p.onNext : p.onUse)();
     } finally {
       setUsing(false);
     }

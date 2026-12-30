@@ -171,4 +171,7 @@ describe("all sent, with ads left, after Back", () => {
   it("shows the posting screen while this visit is still posting", () => {
     expect(at({ view: sentAll, round: back.round, posting: ["f-v1"] })).toMatchObject({ stage: "post" });
   });
+  it("stays on Pick after Back when the last one is sent, so a scheduled ad is not offered again", () => {
+    expect(at({ view: sentAll, ...back, posting: ["f-v1"] })).toMatchObject({ stage: "pick", clearSession: false });
+  });
 });
