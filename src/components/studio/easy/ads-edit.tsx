@@ -16,6 +16,7 @@ import { studioApi, type AdPart, type PreviewView, type Swatch } from "@/lib/api
 import { NO_PLAN_ACTION, NO_PLAN_COPY, NO_PLAN_HREF } from "@/lib/no-plan";
 import { formatPeaks } from "@/lib/pricing";
 import { ADS_COPY as A, EASY_COPY as C } from "@/lib/studio-easy-copy";
+import { wordsStuck } from "@/lib/studio-easy";
 import { receiptsOf, STUDIO_PATHS, type StudioRefusal } from "@/lib/studio-flow";
 import { shownPeaks } from "@/lib/studio-peaks";
 
@@ -24,6 +25,10 @@ const STEP_X = 8 / 1024;
 const STEP_Y = 8 / 1280;
 /** The longest line the boxes take. */
 const LINE_MAX = 70;
+const BUTTON_MAX = 48;
+/** A letter outside the Latin script: what the api sets again in a real font. */
+const OTHER_SCRIPT = /[^\P{L}\p{Script=Latin}\p{Script=Common}]/u;
+const SAID = { headline: "headline", offer: "small line", cta: "button words" } as const;
 
 type Lift = "words" | "product";
 /** The primary button keeps one width whatever its label says, so nothing beside it moves. */
@@ -156,7 +161,7 @@ export function AdsEdit(p: AdsEditProps) {
       const words = w.part === "headline" ? ad.headline : w.part === "offer" ? ad.small : ad.cta;
       const src = w.dataUrl ?? w.url;
       if (!src) continue;
-      items.push({ part: w.part, src, name: w.part === "headline" ? A.headline : w.part === "offer" ? A.smallLine : (words ?? ""), alt: words ?? "", ...place(w.part, w) });
+      items.push({ part: w.part, src, name: w.part === "headline" ? A.headline : w.part === "offer" ? A.smallLine : A.buttonWords, alt: words ?? "", ...place(w.part, w) });
     }
   }
 
@@ -269,12 +274,26 @@ export function AdsEdit(p: AdsEditProps) {
     );
   };
 
-  const value = (part: WordPart) => state.typed[part] ?? (part === "headline" ? ad.headline : ad.small) ?? "";
-  const lines: WordPart[] = ["headline", ...(ad.designedSmall || ad.small ? (["offer"] as const) : [])];
+  const value = (part: WordPart) => state.typed[part] ?? (part === "headline" ? ad.headline : part === "offer" ? ad.small : ad.cta) ?? "";
+  // The api sends no designed button words, so an emptied field is kept by remembering that there was one.
+  const [hadButton, setHadButton] = useState(ad.cta !== null);
+  if (!hadButton && ad.cta !== null) setHadButton(true);
+  const lines: WordPart[] = ["headline", ...(ad.designedSmall || ad.small ? (["offer"] as const) : []), ...(hadButton ? (["cta"] as const) : [])];
+  // ★Words that did not fit: said at the field to shorten. The line still drawn as lettering (a picture, not a drawing of ours) is the one; else every line in that script.
+  const stuck = wordsStuck(ad);
+  const foreign = stuck ? lines.filter((part) => OTHER_SCRIPT.test((part === "headline" ? ad.headline : part === "offer" ? ad.small : ad.cta) ?? "")) : [];
+  const drawnStill = foreign.filter((part) => data?.words.some((w) => w.part === part && w.url));
+  const toShorten = drawnStill.length > 0 ? drawnStill : foreign;
+  const first = toShorten[0] ?? (stuck ? "headline" : undefined);
+  const toFix = useRef<HTMLInputElement>(null);
+  const blocked = p.blocked;
+  useEffect(() => {
+    if (blocked && stuck) toFix.current?.focus();
+  }, [blocked, stuck]);
   const product = data?.product;
   const size = Math.round((state.moves.product?.scale ?? product?.scale ?? 1) * 100);
   const offerAsked = state.notice?.kind === "offer";
-  const check = checkLine(state, ad, lines.includes("offer") ? value("offer") : null, value("headline"));
+  const check = checkLine(state, ad, lines.includes("offer") ? value("offer") : null, value("headline"), lines.includes("cta") ? value("cta") : null);
   const changed = preview.canUndo || Object.keys(state.typed).length > 0;
   const boxId = useId();
   const [using, setUsing] = useState(false);
@@ -358,14 +377,31 @@ export function AdsEdit(p: AdsEditProps) {
                 <>
                   <h3 className="text-[15px] font-semibold">{A.wordsFree}</h3>
                   {lines.map((part) => {
-                    const label = part === "headline" ? A.headline : A.smallLine;
-                    const colour = part === "headline" ? ad.colours.headline : ad.colours.offer;
+                    const label = part === "headline" ? A.headline : part === "offer" ? A.smallLine : A.buttonWords;
+                    // The api reads back no colour for the button words, so they have no swatches.
+                    const swatched = part === "cta" ? null : part;
+                    const wrong = toShorten.includes(part) || first === part;
                     return (
                       <div key={part} className="space-y-2.5">
                         <label htmlFor={`${boxId}-${part}`} className="block text-[13px] text-muted-foreground">
                           {label}
                         </label>
-                        <Input id={`${boxId}-${part}`} className="h-11 text-base" maxLength={LINE_MAX} value={value(part)} disabled={!!p.lifting} onChange={(e) => editor.type(part, e.target.value)} />
+                        <Input
+                          id={`${boxId}-${part}`}
+                          ref={first === part ? toFix : undefined}
+                          className="h-11 text-base"
+                          maxLength={part === "cta" ? BUTTON_MAX : LINE_MAX}
+                          value={value(part)}
+                          disabled={!!p.lifting}
+                          aria-invalid={wrong || undefined}
+                          aria-describedby={wrong ? `${boxId}-stuck` : undefined}
+                          onChange={(e) => editor.type(part, e.target.value)}
+                        />
+                        {first === part && (
+                          <p id={`${boxId}-stuck`} className="text-sm text-destructive">
+                            {ad.finalRefused!.message}
+                          </p>
+                        )}
                         {part === "headline" && preview.wordingOptions.length > 1 && (
                           <div role="group" aria-label={A.others} className="flex flex-wrap gap-2">
                             {preview.wordingOptions.map((t, index) =>
@@ -377,16 +413,17 @@ export function AdsEdit(p: AdsEditProps) {
                             )}
                           </div>
                         )}
+                        {swatched && (
                         <div role="group" aria-label={A.colour(label)} className="flex flex-wrap gap-1">
-                          {[{ key: null, name: A.asDesigned, hex: ad.designedColour?.[part] ?? "" }, ...p.palette].map((s) => (
+                          {[{ key: null, name: A.asDesigned, hex: ad.designedColour?.[swatched] ?? "" }, ...p.palette].map((s) => (
                             <button
                               key={s.key ?? "designed"}
                               type="button"
                               title={s.name}
                               aria-label={s.name}
-                              aria-pressed={(colour ?? null) === s.key}
+                              aria-pressed={(ad.colours[swatched] ?? null) === s.key}
                               disabled={!!p.lifting}
-                              onClick={() => editor.act({ op: "words.colour", part, paletteKey: s.key })}
+                              onClick={() => editor.act({ op: "words.colour", part: swatched, paletteKey: s.key })}
                               className="flex size-11 items-center justify-center rounded-full border-2 border-transparent aria-pressed:border-foreground"
                             >
                               <span
@@ -396,6 +433,7 @@ export function AdsEdit(p: AdsEditProps) {
                             </button>
                           ))}
                         </div>
+                        )}
                       </div>
                     );
                   })}
@@ -517,14 +555,17 @@ const pct = (v: number) => `${v * 100}%`;
 const clamp = (v: number, size: number) => Math.min(Math.max(0, v), Math.max(0, 1 - size));
 
 /** The one line under the controls: what is wrong, or that the words are fine (the drawing's order). */
-export function checkLine(state: EditState, ad: NonNullable<PreviewView["ad"]>, small: string | null, headline: string): string {
+export function checkLine(state: EditState, ad: NonNullable<PreviewView["ad"]>, small: string | null, headline: string, button: string | null = null): string {
   const n = state.notice;
   if (n?.kind === "offer") return A.offer;
-  if (n?.kind === "tooLong") return A.tooLong(n.part === "headline" ? "headline" : "small line");
+  if (n?.kind === "tooLong") return A.tooLong(SAID[n.part]);
+  // Said at the field itself.
+  if (wordsStuck(ad)) return "";
   if (n?.kind === "conflict") return A.changedElsewhere;
   if (n?.kind === "failed") return n.message ?? A.saveFailed;
   if (ad.opened.words && !headline.trim()) return A.empty("headline");
   if (ad.opened.words && small !== null && !small.trim()) return A.empty("small line");
+  if (ad.opened.words && button !== null && !button.trim()) return A.empty("button words");
   if (ad.check?.smallText && ad.small === ad.designedSmall && ad.designedSmall) return A.smallHard;
   return A.fits;
 }

@@ -38,7 +38,7 @@ import { easyApi, type EasyPlan } from "@/lib/api/studio-easy";
 import { lightBoxes, readyCount, unknownBoxes, type LightBox } from "@/lib/studio-first-light";
 import { useBusinessZoneState } from "@/hooks/use-business-zone";
 import { adCaption, adThing, laterDays, SPREAD_DAYS } from "@/lib/studio-ads";
-import { alreadyBought, easyNext, isOpening, NO_DRAFTS, planFromCreative, postable, unsentFinals, withDraft, handOff, markDone, workToResume, EASY_COUNT, EASY_FEWER, easyStage, latestByPreview, pickable, readSession, readyFinal, writeSession, type Bought, type EasySession, type PostDrafts, type Round, wasBought } from "@/lib/studio-easy";
+import { alreadyBought, easyNext, isOpening, NO_DRAFTS, planFromCreative, postable, unsentFinals, withDraft, handOff, markDone, workToResume, EASY_COUNT, EASY_FEWER, easyStage, latestByPreview, pickable, readSession, readyFinal, wordsStuck, writeSession, type Bought, type EasySession, type PostDrafts, type Round, wasBought } from "@/lib/studio-easy";
 import { ADS_COPY as A, EASY_COPY as C } from "@/lib/studio-easy-copy";
 import { studioApi, type PreviewView } from "@/lib/api/creative-studio";
 import { STUDIO_COPY } from "@/lib/studio-copy";
@@ -406,7 +406,8 @@ function EasyFlow({ userId, businessId, link, onLinkUsed }: { userId: string; bu
   const finalQuote = useFinalQuote(units, pricing && canMake && finalOn);
   const oneQuote = useFinalQuote(1, pricing && canMake && finalOn && units > 1);
   // Ads whose words are set again in a real font first: that price is added, once each, and its receipt goes with the press.
-  const resetIds = isAds ? useIds.filter((id) => landed.find((p) => p.id === id)?.ad?.needsReset) : [];
+  // ★Not the ones whose words did not fit: those are open already, and are shortened free before anything is made.
+  const resetIds = isAds ? useIds.filter((id) => ((ad) => ad?.needsReset && !wordsStuck(ad))(landed.find((p) => p.id === id)?.ad)) : [];
   const resetQuote = usePressQuote(creativeId, "open_words", undefined, pricing && canMake && !noPlan && resetIds.length > 0, undefined, resetIds[0]);
   const moreQuote = usePressQuote(creativeId, "more", EASY_FEWER, (stage === "pick" || stage === "aside") && canMake && picturesOn && !noPlan);
 
@@ -448,6 +449,14 @@ function EasyFlow({ userId, businessId, link, onLinkUsed }: { userId: string; bu
         }
         // Read fresh: an edit just saved moves the look on and takes its heart off.
         const now = (await q.refetch()).data;
+        // ★An ad whose words did not fit cannot be made: nothing is bought, and it is opened at the words to shorten (which is free).
+        const stuck = ids.find((id) => wordsStuck(now?.previews.find((p) => p.id === id)?.ad));
+        if (stuck) {
+          if (strict) goTo(stuck);
+          else goRound({ step: "edit", picked: ids, ready: ids.filter((id) => id !== stuck), current: stuck }, { ticks: ids });
+          setBlocked(A.blockedTooLong(label(stuck)));
+          return;
+        }
         for (const id of ids) if (now?.previews.find((p) => p.id === id)?.state !== "shortlisted") await heart.mutateAsync({ previewId: id, on: true });
         const before = sessionRef.current?.using;
         const left = sessionRef.current?.refused;
@@ -755,7 +764,7 @@ function EasyFlow({ userId, businessId, link, onLinkUsed }: { userId: string; bu
     });
     const several = next.picked.length > 1;
     const unit1 = units > 1 ? oneQuote.quote : finalQuote.quote;
-    const thisReset = editPreview.ad.needsReset ? resetQuote.quote?.totalPeaks : 0;
+    const thisReset = editPreview.ad.needsReset && !wordsStuck(editPreview.ad) ? resetQuote.quote?.totalPeaks : 0;
     return (
       <div className="space-y-4">
         <AdsSteps at="edit" />

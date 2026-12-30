@@ -11,7 +11,7 @@ import { FLOW_KEYS, showLook } from "@/hooks/use-studio-flow";
  * moment; what is still unsaved is sent when the screen or the page is left, then all of it in ONE request. It lives beside the screen, not in it, so leaving the screen loses nothing.
  */
 
-export type WordPart = "headline" | "offer";
+export type WordPart = "headline" | "offer" | "cta";
 
 export const TYPE_WAIT_MS = 700;
 export const NUDGE_WAIT_MS = 400;
@@ -39,7 +39,7 @@ export interface EditState {
 }
 
 const TOO_LONG = "AD_WORDS_TOO_LONG";
-const WORD_PARTS: readonly WordPart[] = ["headline", "offer"];
+const WORD_PARTS: readonly WordPart[] = ["headline", "offer", "cta"];
 
 const refusalText = (e: unknown) => (e instanceof ApiError && e.status > 0 && e.status < 500 ? { message: e.message } : {});
 

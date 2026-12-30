@@ -201,7 +201,9 @@ async function route(method: string, path: string, body?: unknown, headers?: Rec
     if (refusal) throw refusal;
     if (b.baseVersion !== held.layoutVersion) throw new ApiError("VERSION_CONFLICT", "This was just changed by someone else. Showing the latest.", 409);
     const ad = held.ad as Obj;
-    const next = { ...held, layoutVersion: (held.layoutVersion as number) + 1, canUndo: true, ad: b.op.op === "words.set" ? { ...ad, [b.op.part === "headline" ? "headline" : "small"]: b.op.text } : ad };
+    const next = { ...held, layoutVersion: (held.layoutVersion as number) + 1, canUndo: true, ad: b.op.op === "words.set" ? { ...ad, [b.op.part === "headline" ? "headline" : b.op.part === "cta" ? "cta" : "small"]: b.op.part === "cta" && !b.op.text ? null : b.op.text } : ad };
+    // Words that did not fit, typed shorter: they fit now, and the changed look has lost its heart.
+    if (b.op.op === "words.set" && (ad.finalRefused as Obj | null | undefined)?.code === "AD_WORDS_TOO_LONG") Object.assign(next, { state: "ready", liked: false, ad: { ...(next.ad as Obj), needsReset: false, finalRefused: null } });
     setPreview(id, next);
     return { layoutVersion: next.layoutVersion, lapsed: false, approval: { lookApproved: false }, preview: next };
   }
@@ -1001,5 +1003,86 @@ describe("the steps: Pick, Edit, Post", () => {
     await mount();
     await tick(20);
     expect(host.querySelector('[data-slot="studio-ads-steps"]')).toBeNull();
+  });
+});
+
+const STUCK = "Shorten the words on this ad first: they don't fit, so it can't be made in full quality yet. Changing them is free.";
+/** Words opened that did not fit as live text: the api says both `needsReset` and why. */
+const stuckAd = () => adOf(0, { headline: "क्रिसमस आ गया है", opened: { words: true, product: false }, needsReset: true, finalRefused: { code: "AD_WORDS_TOO_LONG", message: STUCK } });
+
+describe("words that did not fit in a script set again", () => {
+  const made = () => sent("POST", /\/v1\/creative\/finals$/);
+  const stuck = async (session: Obj = {}) => {
+    view = ready();
+    setPreview("v1", { state: "shortlisted", liked: true, ad: stuckAd() });
+    store.set("studio.easy.u1.b1", JSON.stringify({ plan: PLAN, creativeId: "c1", asked: true, ...session }));
+    await mount();
+    await tick(30);
+  };
+  const onEdit = { ticks: ["v1"], round: { step: "edit", picked: ["v1"], ready: [], current: "v1" } };
+
+  it("says so at the field to shorten, leaves the words' price out, and buys nothing", async () => {
+    await stuck(onEdit);
+    expect(text()).toContain(STUCK);
+    expect(headlineBox().getAttribute("aria-invalid")).toBe("true");
+    expect(smallBox().getAttribute("aria-invalid")).not.toBe("true");
+    await press(/^Make it in full quality · 400 Peaks$/);
+    await tick(30);
+    expect(made()).toHaveLength(0);
+    expect(text()).toContain("The words on Our pick are too long. Make them shorter first.");
+    expect(document.activeElement).toBe(headlineBox());
+  });
+
+  it("shortened and pressed at once: saved, hearted again and made in the one press", async () => {
+    await stuck(onEdit);
+    await type(headlineBox(), "क्रिसमस");
+    await press(/^Make it in full quality · 400 Peaks$/);
+    await tick(30);
+    const order = calls.filter((c) => /\/(tweak|shortlist|finals)$/.test(c.path)).map((c) => c.path.split("/").pop());
+    expect(order).toEqual(["tweak", "shortlist", "finals"]);
+    expect(made()[0]!.headers?.["x-peaks-quote-words"]).toBeUndefined();
+  });
+
+  it("Skip editing opens that ad to be shortened instead of being refused", async () => {
+    await stuck();
+    await press(/^Skip editing/);
+    await tick(30);
+    expect(made()).toHaveLength(0);
+    expect(text()).toContain("Edit your ad");
+    expect(text()).toContain(STUCK);
+  });
+});
+
+describe("the button words", () => {
+  const buttonBox = () => host.querySelector<HTMLInputElement>('input[id$="-cta"]');
+
+  it("has a third field only for an ad with a button, once its words are open", async () => {
+    await atEdit();
+    expect(buttonBox()).toBeNull();
+  });
+
+  it("has none while the words are still in the picture", async () => {
+    view = ready();
+    setPreview("v1", { ad: adOf(0, { cta: "Order now" }) });
+    store.set("studio.easy.u1.b1", JSON.stringify({ plan: PLAN, creativeId: "c1", asked: true }));
+    await mount();
+    await press(/^Continue with this one$/);
+    await tick(30);
+    expect(buttonBox()).toBeNull();
+  });
+
+  it("is saved like the small line, and stays when emptied", async () => {
+    view = ready();
+    setPreview("v1", { ad: adOf(0, { cta: "Order now", opened: { words: true, product: false } }) });
+    store.set("studio.easy.u1.b1", JSON.stringify({ plan: PLAN, creativeId: "c1", asked: true }));
+    await mount();
+    await press(/^Continue with this one$/);
+    await tick(30);
+    expect(host.querySelector(`label[for="${buttonBox()!.id}"]`)?.textContent).toBe("Button words");
+    await type(buttonBox()!, "");
+    await wait(900);
+    expect(tweaks().at(-1)!.op).toEqual({ op: "words.set", part: "cta", text: "" });
+    expect(buttonBox()!.value).toBe("");
+    expect(text()).toContain("The button words are empty, so they won’t show.");
   });
 });

@@ -344,7 +344,7 @@ export type TweakOp =
   | { op: "position.set"; position: "top" | "middle" | "bottom" }
   | { op: "product.swap"; productId: string }
   | { op: "product.size"; step: "smaller" | "bigger" }
-  | { op: "words.set"; part: "headline" | "offer"; text: string; offerConfirmed?: true }
+  | { op: "words.set"; part: "headline" | "offer" | "cta"; text: string; offerConfirmed?: true }
   | { op: "words.colour"; part: "headline" | "offer"; paletteKey: string | null }
   | { op: "part.move"; part: AdPart; x: number; y: number }
   | { op: "product.scale"; scale: number }
