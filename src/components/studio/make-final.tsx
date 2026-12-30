@@ -29,6 +29,7 @@ import {
   isEligibleForFinal,
   MAX_FINALS_PER_PRESS,
   STUDIO_PATHS,
+  endedIn,
   gotNoAnswer,
   NO_ANSWER,
   runningIn,
@@ -394,13 +395,14 @@ function Opening({ open, onOpenChange, items, onNotReleased }: SheetProps) {
           if (r.tone === "not_released") onNotReleased();
           // ★Already being made is not a failure: it is said as it is, with nothing to try again.
           const already = r.code === "ACT_ALREADY_RUNNING";
-          const text = already ? runningLine(runningIn(e, ids)) : r.text;
+          const ended = chosen.find((i) => i.previewId === endedIn(e, ids));
+          const text = already ? runningLine(runningIn(e, ids)) : ended ? `${ended.headline || S.untitled}: ${r.text} ${S.restNotStarted}` : r.text;
           if (gone()) {
             if (already) toast(text);
             else toast.error(text);
           } else if (r.tone === "not_released") setOff(true);
           else if (already) setStopped({ line: text });
-          else setRefusal(r);
+          else setRefusal(ended ? { ...r, text } : r);
         },
       );
   };

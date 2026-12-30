@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createRoot, type Root } from "react-dom/client";
-import { act, useState } from "react";
+import { act, useEffect, useState } from "react";
 import { onlineManager, QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { FINALS_LIMIT_MS, holdOnItsWay, isOnItsWay } from "@/lib/studio-on-the-way";
 import { ApiError } from "@/lib/api";
@@ -232,7 +232,7 @@ describe("every price of a designed ad holds its words", () => {
 });
 
 describe("what a refused designed-ad change says", () => {
-  it.each(["NOT_FOR_DESIGNED", "NOT_OPEN", "ALREADY_OPEN", "NO_PRODUCT", "OPEN_FAILED", "NOT_DESIGNED", "AVOIDED_WORD", "CLAIM_NOT_ALLOWED", "AD_WORDS_TOO_LONG"])("%s: the api's own sentence", (code) => {
+  it.each(["NOT_FOR_DESIGNED", "NOT_OPEN", "ALREADY_OPEN", "NO_PRODUCT", "OPEN_FAILED", "NOT_DESIGNED", "AVOIDED_WORD", "CLAIM_NOT_ALLOWED", "AD_WORDS_TOO_LONG", "FINAL_EXISTS", "FINAL_BLOCKED", "FINAL_FAILED"])("%s: the api's own sentence", (code) => {
     expect(studioRefusal(new ApiError(code, "Plain words.", 422)).text).toBe("Plain words.");
   });
 });
@@ -753,6 +753,14 @@ describe("every outcome of a press says what is true of the money", () => {
     ],
     ["refused", fails(new ApiError("SOMETHING", "x", 422)), "Something went wrong. You weren't charged.", ["", ""], "", ["error", "Something went wrong. You weren't charged."]],
     ["already running", fails(new ApiError("ACT_ALREADY_RUNNING", "x", 409, undefined, { previewId: "v2" })), RUNNING, ["", ""], "", ["plain", RUNNING]],
+    ...["FINAL_EXISTS", "FINAL_BLOCKED", "FINAL_FAILED"].map((code): [string, () => void, string, [string, string], string, [string, string]] => [
+      `an ended final (${code})`,
+      fails(new ApiError(code, "You weren't charged.", 409, undefined, { previewId: "v2" })),
+      "Second: You weren't charged. The rest were not started.",
+      ["", ""],
+      "",
+      ["error", "Second: You weren't charged. The rest were not started."],
+    ]),
     ["no answer", fails(new ApiError("NETWORK", "gone", 0)), NO_ANSWER_LINE, ["", ""], "", ["error", NO_ANSWER_LINE]],
     ["a gateway error", fails(new ApiError("PARSE_ERROR", "html", 502)), NO_ANSWER_LINE, ["", ""], "", ["error", NO_ANSWER_LINE]],
     ["offline", () => (onlineManager.setOnline(false), void (refuse = new TypeError("Failed to fetch"))), NO_ANSWER_LINE, ["", ""], "", ["error", NO_ANSWER_LINE]],
@@ -802,7 +810,9 @@ describe("what a press that failed leaves held, and what Try again buys", () => 
   let setItems: (i: ReturnType<typeof item>[]) => void = () => {};
   function Listed({ start }: { start: ReturnType<typeof item>[] }) {
     const [items, i] = useState(start);
-    setItems = i;
+    useEffect(() => {
+      setItems = i;
+    }, []);
     return <MakeFinalSheet open onOpenChange={() => {}} items={items} onNotReleased={() => {}} />;
   }
   beforeEach(() => {

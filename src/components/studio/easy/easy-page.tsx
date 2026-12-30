@@ -46,6 +46,7 @@ import { studioApi, type PreviewView } from "@/lib/api/creative-studio";
 import { STUDIO_COPY } from "@/lib/studio-copy";
 import {
   canMakePictures,
+  endedIn,
   finalsSummary,
   gotNoAnswer,
   makingProgress,
@@ -391,7 +392,9 @@ function EasyFlow({ userId, businessId, link, onLinkUsed }: { userId: string; bu
       } else {
         const r = studioRefusal(e, what);
         const running = bought.kind === "finals" && bought.previewIds.length > 1 ? runningIn(e, bought.previewIds) : undefined;
-        setRefusal(running ? { ...r, text: STUDIO_COPY.shortlist.alreadyOne(label(running)) } : r);
+        const ended = bought.kind === "finals" ? endedIn(e, bought.previewIds) : undefined;
+        const text = running ? STUDIO_COPY.shortlist.alreadyOne(label(running)) : ended ? `${label(ended)}: ${r.text} ${STUDIO_COPY.shortlist.restNotStarted}` : r.text;
+        setRefusal({ ...r, text });
       }
     } finally {
       pressing.current = false;

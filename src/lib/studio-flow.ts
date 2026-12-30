@@ -80,6 +80,13 @@ export const runningIn = (error: unknown, pressed: string[]): string | undefined
   return typeof id === "string" && pressed.includes(id) ? id : pressed.length === 1 ? pressed[0] : undefined;
 };
 
+/** Of several pressed, the one whose final has ended: it alone refused the press, so it is named and the rest are said not to have started. */
+export const endedIn = (error: unknown, pressed: string[]): string | undefined => {
+  if (pressed.length < 2 || !(error instanceof ApiError) || !/^FINAL_(EXISTS|BLOCKED|FAILED)$/.test(error.code)) return undefined;
+  const id = (error.details as { previewId?: unknown } | undefined)?.previewId;
+  return typeof id === "string" && pressed.includes(id) ? id : undefined;
+};
+
 /**
  * What a refused or failed call says. Unknown failures say "Something went wrong. You weren't charged." and offer Try again.
  * `what` names the thing for the not-available sentence: "Making previews".
@@ -162,6 +169,10 @@ export function studioRefusal(error: unknown, what = "That", words = false): Stu
     case "CUTOUT_MISSING":
     case "NEEDS_EXTEND":
     case "RENDER_FAILED":
+    // A final that has ended: the api says which way, and that nothing was charged.
+    case "FINAL_EXISTS":
+    case "FINAL_BLOCKED":
+    case "FINAL_FAILED":
     // Designed ads.
     case "NOT_FOR_DESIGNED":
     case "NOT_FOR_THIS_PICTURE":
