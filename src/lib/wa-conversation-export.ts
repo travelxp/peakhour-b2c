@@ -1,4 +1,4 @@
-import { API_BASE_URL } from "@/lib/api";
+import { API_BASE_URL, renewal } from "@/lib/api";
 import { downloadBlob } from "@/lib/download";
 
 /**
@@ -90,7 +90,7 @@ export async function downloadConversationExport(path: string, fallbackFilename?
   try {
     let res = await fetch(`${API_BASE_URL}${path}`, { credentials: "include" });
     // An idle tab's access token has usually expired while its refresh cookie has not: renew once and retry, as the api client does.
-    if (res.status === 401) {
+    if (res.status === 401 && !renewal.off) {
       const refreshed = await fetch(`${API_BASE_URL}/v1/auth/refresh`, { method: "POST", credentials: "include", headers: { "Content-Type": "application/json" } }).then((r) => r.ok, () => false);
       if (refreshed) res = await fetch(`${API_BASE_URL}${path}`, { credentials: "include" });
     }

@@ -77,7 +77,6 @@ const fakeFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => 
   if (path === "/v1/auth/logout" && logoutStatus !== 200) return reply(logoutStatus, { ok: false, error: { code: logoutStatus === 401 ? "UNAUTHORIZED" : "X", message: "x" } });
   if (path === "/v1/auth/logout") return reply(200, { ok: true, data: {} });
   if (path === "/v1/auth/me" && session === "in") return reply(200, { ok: true, data: ME });
-  if (path === "/v1/auth/refresh") return reply(401, { ok: false, error: { code: "NO_REFRESH_TOKEN", message: "no" } });
   return reply(401, { ok: false, error: { code: "UNAUTHORIZED", message: "no" } });
 });
 
@@ -420,29 +419,20 @@ describe("a sign-out the api did not do", () => {
       expect(endSession()).toBe(first);
       await first;
     });
-    expect(calls.slice(before)).toEqual(["POST /v1/auth/logout", "GET /v1/auth/me"]);
+    expect(calls.slice(before)).toEqual(["POST /v1/auth/logout"]);
     expect(toastError).toHaveBeenCalledTimes(1);
   });
 
-  it("is signed out, with no error, when the answer was lost but /me says so", async () => {
-    await show(header());
-    logoutStatus = 502;
-    session = "out";
-    await signOut();
-    expect(push).toHaveBeenCalledWith("/auth");
-    expect(userMenu()).toBeNull();
-    expect(localStorage.getItem(SIGNED_IN_MARK)).toBeNull();
-    expect(toastError).not.toHaveBeenCalled();
-  });
-
-  it("is signed out all the same when the api says the session is already over", async () => {
+  // Review of #1224: the api's logout always answers 200, so a 401 means it did not run.
+  it("has not signed out on a 401, and renews no session", async () => {
     await show(header());
     logoutStatus = 401;
-    session = "out";
+    const before = calls.length;
     await signOut();
-    expect(push).toHaveBeenCalledWith("/auth");
-    expect(userMenu()).toBeNull();
-    expect(toastError).not.toHaveBeenCalled();
+    expect(calls.slice(before)).toEqual(["POST /v1/auth/logout"]);
+    expect(push).not.toHaveBeenCalled();
+    expect(userMenu()).not.toBeNull();
+    expect(toastError).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -10,7 +10,8 @@ const push = vi.fn();
 let path = "/dashboard";
 const toastSuccess = vi.fn();
 const toastError = vi.fn();
-vi.mock("sonner", () => ({ toast: { success: (m: string) => toastSuccess(m), error: (m: string) => toastError(m) } }));
+const toastDismiss = vi.fn();
+vi.mock("sonner", () => ({ toast: { success: (m: string) => toastSuccess(m), error: (m: string) => (toastError(m), "told"), dismiss: (id: string) => toastDismiss(id) } }));
 const router = { push }; // one object, as the app router's useRouter() returns
 const pathReads = vi.fn();
 vi.mock("next/navigation", () => ({ useRouter: () => router, usePathname: () => { pathReads(); return path; } }));
@@ -357,6 +358,28 @@ describe("AuthProvider", () => {
     await act(async () => { await seen.logout(); });
     await flush();
     expect(getMeMock.mock.calls.length).toBe(before + 1);
+  });
+
+  it("★a failed sign-out that /me then answers as signed out is finished like a confirmed one, to where it was going", async () => {
+    getMeMock.mockResolvedValue(meOf(BIZ));
+    await mount();
+    await flush();
+    sessionStorage.clear();
+    sessionStorage.setItem("plan-unsaved:u1:o1:b1:p1#v", "{}");
+    qc.setQueryData(["jobs"], "theirs");
+    const before = scopeEpoch();
+    push.mockReset();
+    toastDismiss.mockReset();
+    vi.mocked(logoutApi).mockReset().mockRejectedValue(new Error("no"));
+    getMeMock.mockRejectedValue(new ApiError("UNAUTHORIZED", "no", 401));
+    await act(async () => { await seen.logout("/auth?next=claim"); });
+    await flush();
+    expect(push.mock.calls).toEqual([["/auth?next=claim"]]);
+    expect(seen.isAuthenticated).toBe(false);
+    expect(qc.getQueryData(["jobs"])).toBeUndefined();
+    expect(sessionStorage.getItem("plan-unsaved:u1:o1:b1:p1#v")).toBeNull();
+    expect(scopeEpoch()).not.toBe(before);
+    expect(toastDismiss.mock.calls).toEqual([["told"]]);
   });
 
   it("the latest destination asked for wins, a bare press leaves it, and it does not outlast its sign-out", async () => {

@@ -5,31 +5,38 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.hoisted(() => { process.env.NEXT_PUBLIC_API_URL = "http://api.test"; });
 
+import { fetchWithOneRefresh } from "./activity-csv";
+import { api as client, renewal } from "./api";
 import { logout } from "./auth";
+import { downloadConversationExport } from "./wa-conversation-export";
 
 const json = (status: number, body: unknown) => () => Promise.resolve(new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } }));
 const fail = (status: number, code: string) => json(status, { ok: false, error: { code, message: "no" } });
 const unauthorised = fail(401, "UNAUTHORIZED");
-const person = json(200, { ok: true, data: { user: { _id: "u1" } } });
-const page401 = () => Promise.resolve(new Response("<html>Sign in to Vercel</html>", { status: 401 }));
+const ok = json(200, { ok: true, data: {} });
 const never = () => new Promise<Response>(() => {});
-const noRefresh = fail(401, "NO_REFRESH_TOKEN");
+/** A request the test answers when it chooses. */
+function later() {
+  let send!: (res: () => Promise<Response>) => void;
+  const answer = new Promise<Response>((done) => (send = (res) => void res().then(done)));
+  return { take: () => answer, send };
+}
 
 let calls: string[] = [];
-function api(out: () => Promise<Response>, me: () => Promise<Response> = person, refresh = json(200, { ok: true, data: {} })) {
+function api(out: () => Promise<Response>, other: () => Promise<Response> = unauthorised, refresh: () => Promise<Response> = ok) {
   vi.stubGlobal("fetch", vi.fn((input: string) => {
     const path = new URL(input).pathname;
     if (path === "/v1/auth/csrf/token") return json(200, { ok: true, data: { token: "t" } })();
     calls.push(path);
     if (path === "/v1/auth/logout") return out();
-    if (path === "/v1/auth/me") return me();
-    return refresh();
+    if (path === "/v1/auth/refresh") return refresh();
+    return other();
   }));
 }
 const outcome = () => logout().then(() => "signed out", () => "failed");
 
 beforeEach(() => { calls = []; });
-afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+afterEach(() => { renewal.off = false; vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 describe("sign-out", () => {
   it("is done when the api says so, with nothing else asked", async () => {
@@ -38,56 +45,53 @@ describe("sign-out", () => {
     expect(calls).toEqual(["/v1/auth/logout"]);
   });
 
-  it("is done on the api's own unauthorised answer, and renews no session to get there", async () => {
-    api(unauthorised);
-    await expect(outcome()).resolves.toBe("signed out");
+  it.each([
+    ["a 401, which its logout never sends", unauthorised],
+    ["a 401 page from something in front of it", () => Promise.resolve(new Response("<html>Sign in</html>", { status: 401 }))],
+    ["a 403", fail(403, "X")],
+    ["a 500", fail(500, "X")],
+    ["a network error", () => Promise.reject(new TypeError("fetch failed"))],
+  ])("has failed on %s, and asks nothing else", async (_name, out) => {
+    api(out);
+    await expect(outcome()).resolves.toBe("failed");
     expect(calls).toEqual(["/v1/auth/logout"]);
   });
 
-  it.each([
-    ["a 401 page that is not the api's", page401],
-    ["a 401 with another code", fail(401, "PROTECTED")],
-    ["a 403", fail(403, "UNAUTHORIZED")],
-    ["a 500", fail(500, "X")],
-    ["a network error", () => Promise.reject(new TypeError("fetch failed"))],
-  ])("has failed on %s while /me still names the person", async (_name, out) => {
-    api(out);
-    await expect(outcome()).resolves.toBe("failed");
-    expect(calls).toEqual(["/v1/auth/logout", "/v1/auth/me"]);
+  // Review of #1224: a renewal answered after the api cleared the cookies sets a live session again.
+  it("renews no session while it is out, and renews as before once it has settled", async () => {
+    const out = later();
+    api(out.take);
+    const done = outcome();
+    await vi.waitFor(() => expect(calls).toEqual(["/v1/auth/logout"]));
+    await expect(client.get("/v1/plans")).rejects.toMatchObject({ code: "REFRESH_UNAVAILABLE", status: 0 });
+    expect(calls).toEqual(["/v1/auth/logout", "/v1/plans"]);
+    out.send(fail(500, "X"));
+    await done;
+    calls = [];
+    await expect(client.get("/v1/plans")).rejects.toMatchObject({ status: 401 });
+    expect(calls).toEqual(["/v1/plans", "/v1/auth/refresh", "/v1/plans"]);
   });
 
-  it("is done after a lost answer when /me says signed out", async () => {
-    api(fail(502, "X"), unauthorised, noRefresh); // the cookies are gone
-    await expect(outcome()).resolves.toBe("signed out");
-    expect(calls).toEqual(["/v1/auth/logout", "/v1/auth/me", "/v1/auth/refresh"]);
+  it("waits for a renewal already out before it asks to sign out", async () => {
+    const renewing = later();
+    api(ok, unauthorised, renewing.take);
+    const read = client.get("/v1/plans").catch(() => undefined);
+    await vi.waitFor(() => expect(calls).toEqual(["/v1/plans", "/v1/auth/refresh"]));
+    const done = outcome();
+    await new Promise((r) => setTimeout(r, 30));
+    expect(calls).not.toContain("/v1/auth/logout");
+    renewing.send(ok);
+    await expect(done).resolves.toBe("signed out");
+    expect(calls).toContain("/v1/auth/logout");
+    await read;
   });
 
-  it("is done when the refresh token is the one the api calls invalid", async () => {
-    api(fail(502, "X"), unauthorised, fail(401, "INVALID_REFRESH_TOKEN"));
-    await expect(outcome()).resolves.toBe("signed out");
-  });
-
-  // An expired access token over a live refresh cookie answers /me like a signed-out visitor.
-  it.each([
-    ["the session can still be renewed", json(200, { ok: true, data: {} })],
-    ["something in front of the api refuses the refresh", fail(403, "FORBIDDEN")],
-    ["the refresh gets a 401 page", page401],
-    ["the refresh gets a 401 that is not about the token", fail(401, "PROTECTED")],
-    ["the refresh gets a 403 naming the token", fail(403, "NO_REFRESH_TOKEN")],
-    ["the refresh cannot be reached", () => Promise.reject(new TypeError("fetch failed"))],
-  ])("has failed when /me is refused but %s", async (_name, refresh) => {
-    api(fail(500, "X"), unauthorised, refresh);
-    await expect(outcome()).resolves.toBe("failed");
-  });
-
-  it.each([
-    ["/me cannot be read", fail(503, "X")],
-    ["/me answers a 401 page", page401],
-    ["/me answers a 401 with another code", fail(401, "PROTECTED")],
-  ])("has failed when %s, with no refresh asked", async (_name, me) => {
-    api(fail(500, "X"), me, noRefresh);
-    await expect(outcome()).resolves.toBe("failed");
-    expect(calls).toEqual(["/v1/auth/logout", "/v1/auth/me"]);
+  it("the two downloads that renew by hand do not while it is out", async () => {
+    api(ok);
+    renewal.off = true;
+    await fetchWithOneRefresh(fetch, "http://api.test", "/v1/activity.csv");
+    await downloadConversationExport("/v1/export");
+    expect(calls).toEqual(["/v1/activity.csv", "/v1/export"]);
   });
 
   it("aborts the request at the limit, so its late answer cannot sign the person out", async () => {
@@ -105,21 +109,6 @@ describe("sign-out", () => {
     await vi.advanceTimersByTimeAsync(1);
     expect(signal.aborted).toBe(true);
     await expect(done).resolves.toBe("failed");
-  });
-
-  it("gives the request ten seconds, and /me ten more", async () => {
-    vi.useFakeTimers();
-    api(never, never);
-    let result = "";
-    void outcome().then((r) => (result = r));
-    await vi.advanceTimersByTimeAsync(9_999);
-    expect(calls).toEqual(["/v1/auth/logout"]);
-    await vi.advanceTimersByTimeAsync(1);
-    expect(calls).toEqual(["/v1/auth/logout", "/v1/auth/me"]);
-    await vi.advanceTimersByTimeAsync(9_999);
-    expect(result).toBe("");
-    await vi.advanceTimersByTimeAsync(1);
-    expect(result).toBe("failed");
   });
 
   // Last: it resets the module registry.

@@ -13,8 +13,7 @@ import { recordFailedRequest } from "@/lib/last-error";
  * attempts and five mistypes locked a reviewer's credential mid-certification.
  */
 function skipsAuthRetry(path: string): boolean {
-  // `/auth/logout` needs no session, so a 401 there is never an expired token: renewing one in order to sign out is wrong.
-  return path.includes("/auth/refresh") || path.includes("/auth/test-login") || path.includes("/auth/logout");
+  return path.includes("/auth/refresh") || path.includes("/auth/test-login");
 }
 
 /** The api's refusal of a write from a viewer session (`viewerReadOnly`). Matched on its opening words so a copy change to the tail does not break the retry. */
@@ -33,7 +32,11 @@ type FetchOptions = RequestInit & {
 
 let csrfToken: string | null = null;
 let csrfFetchPromise: Promise<string | null> | null = null;
-let refreshPromise: Promise<boolean> | null = null;
+/**
+ * ★`off` while a sign-out is out (lib/sign-out.ts): a renewal answered after the api cleared the cookies would set a live session
+ * again behind the sign-in screen (review of #1224). `pending` is the renewal now in flight, which the sign-out waits for.
+ */
+export const renewal: { off?: boolean; pending: Promise<boolean> | null } = { pending: null };
 
 /**
  * Fetch a CSRF token from the server (cached, with dedup guard). Exported so
@@ -352,11 +355,14 @@ class ApiClient {
    * made a flaky connection on an expired 15-minute token look like a logout.
    */
   private async tryRefresh(): Promise<boolean> {
-    if (!refreshPromise) {
-      refreshPromise = (async () => {
+    if (!renewal.pending) {
+      renewal.pending = (async () => {
         try {
           let res: Response;
           try {
+            // A sign-out is out: fail as an unreachable renewal does. ★Not "false", which reads as "the session is over".
+            // ★`await` first: a throw before any await runs the `finally` below before `pending` is assigned, and it would stick.
+            if (renewal.off) throw await 0;
             res = await fetch(`${this.baseUrl}/v1/auth/refresh`, {
               method: "POST",
               credentials: "include",
@@ -369,11 +375,11 @@ class ApiClient {
           if (res.status === 401 || res.status === 403) return false;
           throw new ApiError("REFRESH_UNAVAILABLE", `Session renewal failed (${res.status})`, res.status);
         } finally {
-          refreshPromise = null;
+          renewal.pending = null;
         }
       })();
     }
-    return refreshPromise;
+    return renewal.pending;
   }
 
   get<T>(path: string, params?: Record<string, string>) {
