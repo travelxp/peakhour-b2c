@@ -316,19 +316,26 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     !state.user &&
     GATED_PREFIXES.some((p) => pathname === p || pathname?.startsWith(p + "/"));
 
+  // ★ONE OBJECT PER ANSWER (audit 2026-12-31). This provider reads usePathname, so it renders on every navigation; an object built
+  // inline was new each time and re-rendered every useAuth() consumer with it. Every entry is state or a useCallback; a new one must be too.
+  // A consumer that needs to render on navigation subscribes to the path itself. setNumberLocale above stays outside: it runs every render.
+  const isSessionUnknown = me.data === undefined;
+  const value = useMemo<AuthContextValue>(
+    () => ({
+      ...state,
+      isUnreachable,
+      isSessionUnknown,
+      retry,
+      logout,
+      refreshUser,
+      switchOrg,
+      switchBusiness,
+    }),
+    [state, isUnreachable, isSessionUnknown, retry, logout, refreshUser, switchOrg, switchBusiness]
+  );
+
   return (
-    <AuthContext.Provider
-      value={{
-        ...state,
-        isUnreachable,
-        isSessionUnknown: me.data === undefined,
-        retry,
-        logout,
-        refreshUser,
-        switchOrg,
-        switchBusiness,
-      }}
-    >
+    <AuthContext.Provider value={value}>
       {blocked ? (
         <div className="flex min-h-screen items-center justify-center">
           <div className="space-y-4 text-center" role="alert">
