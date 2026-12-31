@@ -11,6 +11,8 @@
 
 import { unstable_cache as cache } from "next/cache";
 import { fmtNum } from "@/lib/number-format";
+import { cache as perRequest } from "react";
+import { SERVER_READ_TIMEOUT_MS } from "@/lib/server-read-timeout";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "";
 
@@ -36,27 +38,41 @@ export interface PeaksResponse {
   packs: PeakPack[];
 }
 
-async function fetchPeaks(country: string): Promise<PeaksResponse | null> {
-  if (!API_URL) return null;
-  try {
-    const res = await fetch(
-      `${API_URL}/v1/platform/peaks?country=${encodeURIComponent(country)}`,
-      { next: { revalidate: 300, tags: ["platform-peaks"] } },
-    );
-    if (!res.ok) return null;
-    const json = (await res.json()) as { ok?: boolean; data?: PeaksResponse };
-    if (!json.ok || !json.data) return null;
-    return { country: json.data.country, packs: json.data.packs ?? [] };
-  } catch {
-    return null;
-  }
+async function fetchPeaksOrThrow(country: string): Promise<PeaksResponse> {
+  // ★THROWS on any failure so the cache below never keeps one (2026-12-31
+  // audit; the `lib/catalog` pattern).
+  const res = await fetch(
+    `${API_URL}/v1/platform/peaks?country=${encodeURIComponent(country)}`,
+    {
+      // ★`no-store`: `unstable_cache` below holds the value and the tag. A second, fetch-level
+      // cache here makes Next refetch a stale entry with the `signal` dropped.
+      cache: "no-store",
+      signal: AbortSignal.timeout(SERVER_READ_TIMEOUT_MS),
+    },
+  );
+  if (!res.ok) throw new Error(`peaks ${res.status}`);
+  const json = (await res.json()) as { ok?: boolean; data?: PeaksResponse };
+  if (!json.ok || !json.data) throw new Error("peaks malformed response");
+  return { country: json.data.country, packs: json.data.packs ?? [] };
 }
 
-export const getPeaks = cache(fetchPeaks, ["platform-peaks"], {
+const getCachedPeaks = cache(fetchPeaksOrThrow, ["platform-peaks"], {
   // Tag-based revalidate — a future CMS addon supersede can invalidate via
   // revalidateTag("platform-peaks"), same pattern as platform-pricing.
   revalidate: 300,
   tags: ["platform-peaks"],
+});
+
+/** The country's packs, or `null` when they could not be read. Only a good
+ *  response is cached.
+ *  ★`perRequest`: the page and the Header share one read. */
+export const getPeaks = perRequest(async (country: string): Promise<PeaksResponse | null> => {
+  if (!API_URL) return null;
+  try {
+    return await getCachedPeaks(country);
+  } catch {
+    return null;
+  }
 });
 
 /** "$5" / "₹399" — drops trailing .00 but keeps real cents. */

@@ -9,6 +9,9 @@
  * *page* is SSR'd per request; this fetch's data cache is the ISR-equivalent.
  */
 
+import { cache } from "react";
+import { CMS_READ_TIMEOUT_MS } from "@/lib/server-read-timeout";
+
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "";
 const REVALIDATE_SECONDS = 300;
 
@@ -127,55 +130,78 @@ function withHost(url: string, host?: string): string {
 }
 
 /**
- * Fetch a published page by slug (path may be multi-segment) + locale, for the
- * given visitor `host`. Returns null when unconfigured, 404 (no published page),
- * or on any error — the caller renders notFound().
+ * Whether the API can be asked about this path. ★Only what can never be a stored
+ * slug safely is refused: nothing, a control character, a "." or ".." segment (URL
+ * normalising would turn it into a different API path), or an absurd length. The
+ * API matches the stored slug exactly, and a row saved before the validator
+ * existed may hold capitals, "_" or ".", so no stricter pattern may answer 404 here.
  */
-export async function getMarketingPage(
+export function isAskableSlug(slug: string): boolean {
+  if (slug.length === 0 || slug.length > 512) return false;
+  if (/[\u0000-\u001f\u007f]/.test(slug)) return false;
+  return !slug.split("/").some((segment) => segment === "." || segment === "..");
+}
+
+/** API answers meaning "there is no such page". Every other failure is a failed read:
+ *  ★a proxy's 400 or 414 must not turn a published page into a 404. */
+const NO_SUCH_PAGE = [404, 410];
+
+/**
+ * Fetch a published page by slug (path may be multi-segment) + locale, for the
+ * given visitor `host`. Returns null when unconfigured, for a path the API cannot be
+ * asked about, or when the API says there is no such page — the caller renders notFound().
+ *
+ * ★THROWS when the read failed (timeout, network, 5xx, 403, 408, 429, a body that
+ * is not a page). Until 2026-12-31 those were null too, so an API blip answered a
+ * real 404 for a published page and a search engine dropped it. A 5xx is retried.
+ *
+ * ★`cache()`: generateMetadata and the page both ask, and share one read (Next
+ * stops sharing a fetch once it carries a `signal`).
+ */
+export const getMarketingPage = cache(async function getMarketingPage(
   slug: string,
   locale = "en",
   host?: string,
 ): Promise<MarketingPage | null> {
-  if (!API_URL) return null;
+  if (!API_URL || !isAskableSlug(slug)) return null;
   // Encode each path segment (keeps "/" separators, but escapes ? # & etc. so a
   // slug segment can't inject into the API query string).
   const encodedSlug = slug.split("/").map(encodeURIComponent).join("/");
-  try {
-    const res = await fetch(
-      withHost(
-        `${API_URL}/v1/marketing/pages/${encodedSlug}?locale=${encodeURIComponent(locale)}`,
-        host,
-      ),
-      {
-        next: {
-          revalidate: REVALIDATE_SECONDS,
-          tags: ["mkt-pages", `mkt-page:${slug}`],
-        },
+  const res = await fetch(
+    withHost(
+      `${API_URL}/v1/marketing/pages/${encodedSlug}?locale=${encodeURIComponent(locale)}`,
+      host,
+    ),
+    {
+      next: {
+        revalidate: REVALIDATE_SECONDS,
+        tags: ["mkt-pages", `mkt-page:${slug}`],
       },
-    );
-    if (!res.ok) return null;
-    const json = (await res.json()) as { ok?: boolean; data?: MarketingPage };
-    if (!json.ok || !json.data) return null;
-    return json.data;
-  } catch {
-    return null;
-  }
-}
+      signal: AbortSignal.timeout(CMS_READ_TIMEOUT_MS),
+    },
+  );
+  if (NO_SUCH_PAGE.includes(res.status)) return null;
+  if (!res.ok) throw new Error(`marketing page ${res.status}`);
+  const json = (await res.json()) as { ok?: boolean; data?: MarketingPage };
+  if (!json.ok || !json.data) throw new Error("marketing page malformed response");
+  return json.data;
+});
 
-/** Published pages for the sitemap (for the given visitor `host`); [] on any
- *  failure (sitemap degrades to the code routes). */
+/**
+ * Published pages for the sitemap (for the given visitor `host`); [] when
+ * unconfigured. ★THROWS when the read failed: an empty sitemap tells a search
+ * engine every page is gone (2026-12-31).
+ */
 export async function getMarketingSitemapEntries(
   host?: string,
 ): Promise<MarketingSitemapEntry[]> {
   if (!API_URL) return [];
-  try {
-    const res = await fetch(withHost(`${API_URL}/v1/marketing/pages`, host), {
-      next: { revalidate: REVALIDATE_SECONDS, tags: ["mkt-pages"] },
-    });
-    if (!res.ok) return [];
-    const json = (await res.json()) as { ok?: boolean; data?: { pages?: MarketingSitemapEntry[] } };
-    return json.ok && json.data?.pages ? json.data.pages : [];
-  } catch {
-    return [];
-  }
+  const res = await fetch(withHost(`${API_URL}/v1/marketing/pages`, host), {
+    next: { revalidate: REVALIDATE_SECONDS, tags: ["mkt-pages"] },
+    signal: AbortSignal.timeout(CMS_READ_TIMEOUT_MS),
+  });
+  if (!res.ok) throw new Error(`marketing sitemap ${res.status}`);
+  const json = (await res.json()) as { ok?: boolean; data?: { pages?: MarketingSitemapEntry[] } };
+  if (!json.ok || !json.data?.pages) throw new Error("marketing sitemap malformed response");
+  return json.data.pages;
 }

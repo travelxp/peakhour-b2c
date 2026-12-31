@@ -28,12 +28,29 @@ function slugFromParams(slug: string[]): string {
   return slug.join("/");
 }
 
-/** The visitor's host — forwarded to the API so it resolves the right business
- *  (it calls us server-side and can't see the host otherwise). Lowercased to
- *  dedupe the per-host fetch cache across case variants; the API's normalizeHost
- *  is the single authority for the rest (www/port). */
-async function visitorHost(): Promise<string | undefined> {
-  return (await headers()).get("host")?.toLowerCase() ?? undefined;
+/**
+ * The page for this visit, read once. ★Keyed on the request's headers object, not
+ * React `cache()` alone: when a read throws, Next renders a second time to build
+ * the error response, with a fresh React cache. One visit then read the API twice,
+ * and waited twice on a hanging one (seen on a real build, 2026-12-31).
+ *
+ * The host is forwarded so the API resolves the right business (it calls us
+ * server-side and can't see it otherwise). Lowercased to dedupe the per-host
+ * cache across case variants; the API's normalizeHost is the single authority for
+ * the rest (www/port).
+ */
+const visits = new WeakMap<Headers, Map<string, Promise<MarketingPage | null>>>();
+
+async function pageForVisit(path: string): Promise<MarketingPage | null> {
+  const h = await headers();
+  const reads = visits.get(h) ?? new Map<string, Promise<MarketingPage | null>>();
+  visits.set(h, reads);
+  let read = reads.get(path);
+  if (!read) {
+    read = getMarketingPage(path, LOCALE, h.get("host")?.toLowerCase() ?? undefined);
+    reads.set(path, read);
+  }
+  return read;
 }
 
 export async function generateMetadata({
@@ -43,7 +60,7 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { slug } = await params;
   const path = slugFromParams(slug);
-  const page = await getMarketingPage(path, LOCALE, await visitorHost());
+  const page = await pageForVisit(path);
   if (!page) return {}; // notFound() runs in the component
 
   const canonicalPath = page.seo.canonicalPath ?? `/${path}`;
@@ -107,7 +124,7 @@ export default async function MarketingCatchAll({
 }) {
   const { slug } = await params;
   const path = slugFromParams(slug);
-  const page = await getMarketingPage(path, LOCALE, await visitorHost());
+  const page = await pageForVisit(path);
   if (!page) notFound();
 
   const url = `${SITE.url.replace(/\/$/, "")}/${path}`;

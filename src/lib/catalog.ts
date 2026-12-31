@@ -20,6 +20,8 @@
 
 import { unstable_cache as cache } from "next/cache";
 import { trialCtaLabel } from "./trial-copy";
+import { cache as perRequest } from "react";
+import { SERVER_READ_TIMEOUT_MS } from "./server-read-timeout";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "";
 
@@ -85,7 +87,10 @@ export interface ResolvedCatalog {
  */
 async function fetchCatalogOrThrow(): Promise<ResolvedCatalog> {
   const res = await fetch(`${API_URL}/v1/platform/catalog`, {
-    next: { revalidate: 120, tags: ["platform-catalog"] },
+    // ★`no-store`: `unstable_cache` below holds the value and the tag. A second, fetch-level
+    // cache here makes Next refetch a stale entry with the `signal` dropped.
+    cache: "no-store",
+    signal: AbortSignal.timeout(SERVER_READ_TIMEOUT_MS),
   });
   if (!res.ok) throw new Error(`catalog ${res.status}`);
   const json = (await res.json()) as { ok?: boolean; data?: ResolvedCatalog };
@@ -101,17 +106,17 @@ const getCachedCatalog = cache(fetchCatalogOrThrow, ["platform-catalog"], {
 /**
  * Public catalog, or `null` when the API is unreachable/unconfigured — callers
  * render the static fallback. Only SUCCESSFUL responses are cached (the inner
- * fn throws on failure), so a transient blip recovers on the next request
- * rather than being pinned for 120s.
+ * fn throws on failure), so a transient blip is not pinned for 120s.
+ * ★`perRequest`: page and Header share one read.
  */
-export async function getPublicCatalog(): Promise<ResolvedCatalog | null> {
+export const getPublicCatalog = perRequest(async (): Promise<ResolvedCatalog | null> => {
   if (!API_URL) return null;
   try {
     return await getCachedCatalog();
   } catch {
     return null;
   }
-}
+});
 
 /**
  * Statuses the public grid may advertise. An ALLOW-list, not a deny-list, so a

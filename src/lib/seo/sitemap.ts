@@ -64,7 +64,7 @@ export async function sitemapEntries(name: SitemapName, env: Env = process.env):
   if (name === "cms") {
     if (gated) return [];
     // The PLATFORM site's sitemap (SITE.url): no visitor-host forwarding. A per-tenant sitemap is a follow-up for
-    // when b2c serves customer custom domains. Degrades to [] if the API is down.
+    // when b2c serves customer custom domains. ★Throws if the read failed, so /sitemaps/cms.xml answers 5xx.
     return (await getMarketingSitemapEntries()).map((e) => {
       const lastModified = iso(e.updatedAt);
       return { url: `${base()}/${e.slug}`, ...(lastModified ? { lastModified } : {}) };
@@ -92,10 +92,34 @@ export async function sitemapEntries(name: SitemapName, env: Env = process.env):
   });
 }
 
+/** How long the index waits to learn whether the CMS has pages. It only decides whether to
+ *  list cms.xml. 5 s leaves room for an API cold start. */
+const CMS_LISTING_TIMEOUT_MS = 5_000;
+
+/** Whether cms.xml is listed. ★A slow or failed read keeps it listed (the file answers for itself). */
+async function listsCms(env: Env): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const tooSlow = new Promise<boolean>((resolve) => {
+    timer = setTimeout(() => resolve(true), CMS_LISTING_TIMEOUT_MS);
+  });
+  try {
+    return await Promise.race([sitemapEntries("cms", env).then((entries) => entries.length > 0), tooSlow]);
+  } catch (err) {
+    console.warn("[sitemap] CMS pages could not be read", err);
+    return true;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** The names the index lists: the non-empty ones, so a crawler is never sent to an empty file. */
 export async function sitemapIndexNames(env: Env = process.env): Promise<SitemapName[]> {
-  const sizes = await Promise.all(SITEMAP_NAMES.map(async (name) => (await sitemapEntries(name, env)).length));
-  return SITEMAP_NAMES.filter((_, i) => sizes[i] > 0);
+  const listed = await Promise.all(
+    SITEMAP_NAMES.map(async (name) =>
+      name === "cms" ? listsCms(env) : (await sitemapEntries(name, env)).length > 0,
+    ),
+  );
+  return SITEMAP_NAMES.filter((_, i) => listed[i]);
 }
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
