@@ -4,10 +4,11 @@ import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { HeaderLabels } from "./header-nav";
+import type { HeaderSession } from "@/providers/header-session-context";
 
 const auth = vi.hoisted(() => ({ value: {} as Record<string, unknown> }));
 const route = vi.hoisted(() => ({ path: "/" }));
-vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ logout: () => {}, ...auth.value }) }));
+vi.mock("@/providers/header-session", () => ({ useHeaderSession: (): Partial<HeaderSession> => ({ logout: () => {}, ...auth.value }) }));
 vi.mock("next/navigation", () => ({ usePathname: () => route.path }));
 
 import { HeaderNav } from "./header-nav";

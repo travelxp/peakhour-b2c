@@ -34,6 +34,7 @@ export const GUARD_TESTS = [
   "src/lib/dashboard-floor-imports.test.ts",
   "src/lib/media-picker-guard.test.ts",
   "src/lib/jsx-entities.test.ts",
+  "src/providers/session-boundaries.test.ts",
 ];
 
 /** The commands, in the order they are reported. */

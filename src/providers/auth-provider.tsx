@@ -37,6 +37,8 @@ import {
   broadcastScopeChange,
   listenScopeChange,
 } from "@/lib/auth-session";
+import { getSession, ownSession } from "@/lib/session-store";
+import { HeaderSessionContext, type HeaderSession } from "@/providers/header-session-context";
 import { installSupportLook, isLooking } from "@/lib/support-look";
 import { Button } from "@/components/ui/button";
 import { DEFAULT_NUMBER_LOCALE, setNumberLocale } from "@/lib/number-format";
@@ -48,7 +50,10 @@ import { abortScopeChange, beginScopeChange, clearAllPlanStashes } from "@/lib/p
 // query. No-op on the server.
 // ★BEFORE it: when this tab is Peakhour support looking at a merchant (lib/support-look.ts), no request may leave with this browser's own session.
 installSupportLook();
-primeMe();
+// ★Not when a public page has read /me or is reading it: the chunk then loads on a client navigation, the query is seeded from that
+// answer, and an early request left unconsumed would answer a later re-read (after a business is pinned) with the state before it.
+const publicRead = getSession();
+if (publicRead.data === undefined && !publicRead.loading) primeMe();
 
 interface AuthState {
   user: AuthUser | null;
@@ -93,6 +98,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
   const queryClient = useQueryClient();
+  useEffect(() => ownSession(), []); // while mounted, this provider follows other tabs itself
 
   const me = useQuery({
     queryKey: ME_KEY,
@@ -334,8 +340,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [state, isUnreachable, isSessionUnknown, retry, logout, refreshUser, switchOrg, switchBusiness]
   );
 
+  const header = useMemo<HeaderSession>(
+    () => ({ user: state.user, isAuthenticated: state.isAuthenticated, isLoading: state.isLoading, isSessionUnknown, logout }),
+    [state, isSessionUnknown, logout]
+  );
+
   return (
     <AuthContext.Provider value={value}>
+      <HeaderSessionContext.Provider value={header}>
       {blocked ? (
         <div className="flex min-h-screen items-center justify-center">
           <div className="space-y-4 text-center" role="alert">
@@ -364,6 +376,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           </Button>
         </div>
       ) : null}
+      </HeaderSessionContext.Provider>
     </AuthContext.Provider>
   );
 }
