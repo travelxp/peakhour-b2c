@@ -1,5 +1,9 @@
 import type { GoogleKeywordReportRow } from "@/lib/api/google-ads";
 import { formatGoogleConversions, formatGoogleMicros, type GoogleReportColumn } from "@/lib/google-reports-view";
+import { csvCell } from "@/lib/csv-cell";
+
+/** Re-exported: the one guarded cell, shared by every download (`lib/csv-cell`). */
+export { csvCell };
 
 /**
  * "What stands out" on Growth › Campaigns › Reports: at most two plain sentences, worked out from the keyword rows
@@ -58,12 +62,6 @@ export function keywordStandouts(rows: ReadonlyArray<GoogleKeywordReportRow>, cu
     });
   }
   return out;
-}
-
-/** A spreadsheet reads a leading = + - @ as a formula, and a search term is text a stranger typed. */
-export function csvCell(value: string): string {
-  const safe = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
-  return /[",\n\r]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
 }
 
 /** The table on screen as CSV: the same headings and the same words as the cells, so the file and the page agree. */

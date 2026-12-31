@@ -7,6 +7,7 @@ import type { ReviewListItem } from "@/hooks/use-commerce-reputation";
 import type { Broadcast } from "@/lib/wa-marketing";
 import type { PromoDraft } from "@/lib/api/commerce-console";
 import { COMMERCE_WINDOW_DAYS } from "@/lib/commerce-window";
+import { neutraliseFormula } from "@/lib/csv-cell";
 
 /**
  * Pure helpers for the Commerce pages of the Console redesign: what a button says it costs, how a product's listing health and
@@ -213,7 +214,8 @@ export function visibilityTone(tone: "success" | "warning" | "neutral" | "critic
 
 /** The CSV of the products on screen (a download, so every cell is quoted). */
 export function productsCsv(rows: readonly CatalogItem[], money: (minor: number | null, currency: string | null) => string): string {
-  const cell = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
+  // A product's title and issues are shop text: guarded against spreadsheet formulas (2026-12-31).
+  const cell = (v: string) => `"${neutraliseFormula(v).replace(/"/g, '""')}"`;
   const head = ["Product", "Listing health", "Issues", "Price", "Status"].map(cell).join(",");
   const body = rows.map((r) => [r.title || "Untitled product", `${listingPct(r.health.qualityScore)}%`, r.health.issues.join("; "), money(r.priceMinor, r.currency), r.status].map(cell).join(","));
   return [head, ...body].join("\n");

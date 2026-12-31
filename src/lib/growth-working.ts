@@ -2,6 +2,7 @@ import type { HomeResponse, LearningResponse } from "@/lib/api/growth-v2";
 import { figureValue, formatCount, formatDay } from "@/lib/growth-v2-figure";
 import { PLATFORM_APPS, weeklyOutcomePoints } from "@/lib/growth-console";
 import { downloadText } from "@/lib/download";
+import { csvCell } from "@/lib/csv-cell";
 
 /**
  * Pure helpers behind What's working: the Tests table's Channel / Version A / Version B columns and "Download CSV". No React, so they are unit tested.
@@ -31,17 +32,7 @@ export function testVersion(e: Pick<Experiment, "test">, side: "a" | "b", unit: 
   return { name: v.label, figure: `${formatCount(n)} ${t.measure === "clicks" ? (n === 1 ? "click" : "clicks") : n === 1 ? unit.one : unit.many}`, won: side === "a" };
 }
 
-/**
- * One CSV cell. A TEXT cell that starts with =, +, - or @ (or a tab or return) would be run as a formula by a spreadsheet (a test or pattern name is the merchant's or the
- * model's words), so it is prefixed with an apostrophe and shows as text. A number is a number: a negative one stays unmarked.
- */
-const cell = (v: string | number | null | undefined): string => {
-  if (v === null || v === undefined) return "";
-  const s = typeof v === "string" && /^[=+\-@\t\r]/.test(v) ? `'${v}` : String(v);
-  return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-};
-
-const line = (cells: Array<string | number | null | undefined>) => cells.map(cell).join(",");
+const line = (cells: Array<string | number | null | undefined>) => cells.map(csvCell).join(",");
 
 /** The days the home read covers, both inclusive (`home.window.to` is exclusive): the same words the file's window row and its name use. */
 export function csvWindow(home: Pick<HomeResponse, "window">): { from: string; to: string } {
