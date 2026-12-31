@@ -79,7 +79,7 @@ function takeEarlyMe(): Promise<MeResponse> | null {
   return taken.promise;
 }
 
-/** Test seam. */
+/** Drop a primed request nobody will consume (providers/query-provider.tsx; also the tests). */
 export function resetEarlyMe(): void {
   early = null;
 }

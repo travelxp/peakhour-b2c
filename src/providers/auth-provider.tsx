@@ -50,9 +50,10 @@ import { abortScopeChange, beginScopeChange, clearAllPlanStashes } from "@/lib/p
 // query. No-op on the server.
 // ★BEFORE it: when this tab is Peakhour support looking at a merchant (lib/support-look.ts), no request may leave with this browser's own session.
 installSupportLook();
-// ★Not when a public page already read /me: the chunk then loads on a client navigation, the query is seeded from that answer, and an
-// early request left unconsumed would answer a later re-read (after a switch) with the state before it.
-if (getSession().data === undefined) primeMe();
+// ★Not when a public page has read /me or is reading it: the chunk then loads on a client navigation, the query is seeded from that
+// answer, and an early request left unconsumed would answer a later re-read (after a business is pinned) with the state before it.
+const publicRead = getSession();
+if (publicRead.data === undefined && !publicRead.loading) primeMe();
 
 interface AuthState {
   user: AuthUser | null;

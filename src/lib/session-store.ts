@@ -38,6 +38,7 @@ let timer: ReturnType<typeof setTimeout> | undefined;
 let owners = 0; // mounted AuthProviders: each follows other tabs itself
 let stopListening: (() => void) | undefined;
 const subscribers = new Set<() => void>();
+let readers = 0; // mounted headers that show the person
 const forgetters = new Set<() => void>();
 
 function set(next: SessionSnapshot): void {
@@ -77,7 +78,7 @@ async function load(): Promise<void> {
         continue;
       }
       set({ ...snapshot, failed: true, loading: false });
-      if (subscribers.size) timer = setTimeout(() => void load(), reconnectDelay(++failures));
+      if (readers) timer = setTimeout(() => void load(), reconnectDelay(++failures));
       return;
     }
   }
@@ -111,7 +112,7 @@ export function followOtherTabs(): void {
     beginScopeChange();
     clearAllPlanStashes();
     forget(EMPTY_SESSION);
-    if (subscribers.size) void load();
+    if (readers) void load();
   });
 }
 
@@ -131,11 +132,18 @@ const onVisible = () => {
 
 export function subscribeSession(cb: () => void): () => void {
   followOtherTabs();
-  if (!subscribers.size) window.addEventListener("visibilitychange", onVisible);
   subscribers.add(cb);
+  return () => void subscribers.delete(cb);
+}
+
+/**
+ * A mounted header that shows the person. ★Only these may cause a read: the legal pages' header subscribes too (it is the same
+ * component) and shows nothing, so neither a tab coming back, another tab's switch nor a reconnect asks /me for it.
+ */
+export function wantSession(): () => void {
+  if (!readers++) window.addEventListener("visibilitychange", onVisible);
   return () => {
-    subscribers.delete(cb);
-    if (subscribers.size) return;
+    if (--readers) return;
     window.removeEventListener("visibilitychange", onVisible);
     clearTimeout(timer);
   };
@@ -166,6 +174,8 @@ export function resetSessionStore(): void {
   generation++;
   failures = 0;
   owners = 0;
+  readers = 0;
+  if (typeof window !== "undefined") window.removeEventListener("visibilitychange", onVisible);
   stopListening?.();
   stopListening = undefined;
   subscribers.clear();

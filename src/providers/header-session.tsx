@@ -9,6 +9,7 @@ import {
   getSession,
   retrySession,
   subscribeSession,
+  wantSession,
 } from "@/lib/session-store";
 import { HeaderSessionContext, type HeaderSession } from "@/providers/header-session-context";
 
@@ -28,7 +29,10 @@ export function useHeaderSession(wanted: boolean): HeaderSession & {
   const own = useSyncExternalStore(subscribeSession, getSession, () => EMPTY_SESSION);
   const read = wanted && provided === null;
   useEffect(() => {
-    if (read) ensureSession();
+    if (!read) return;
+    const release = wantSession();
+    ensureSession();
+    return release;
   }, [read]);
   const logout = useCallback(() => {
     void endSession().then((ended) => {

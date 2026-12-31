@@ -2,7 +2,7 @@
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useState } from "react";
-import { ME_KEY } from "@/lib/auth-session";
+import { ME_KEY, resetEarlyMe } from "@/lib/auth-session";
 import type { MeResponse } from "@/lib/auth";
 import { followOtherTabs, getSession, onSessionForgotten, writeSession } from "@/lib/session-store";
 
@@ -39,6 +39,8 @@ export function getQueryClient(): QueryClient {
   // A public page read /me after the cache did (or before there was a cache).
   const { data, at } = getSession();
   if (data !== undefined && at > (browserClient.getQueryState(ME_KEY)?.dataUpdatedAt ?? 0)) {
+    // ★A seeded query does not fetch, so a request primed before this answer would wait for the next re-read and answer it with old state.
+    resetEarlyMe();
     seeding = true;
     browserClient.setQueryData(ME_KEY, data, { updatedAt: at });
     seeding = false;
