@@ -3,21 +3,19 @@
  * audit: three downloads wrote post titles, campaign and product names as they
  * were).
  *
- * ★A spreadsheet reads a leading = + - @ as a formula, also behind white space or
- * an invisible character that an importer trims, and these words come from
- * merchants, shoppers and strangers. Such TEXT gets an apostrophe.
- * ★Text is always quoted, AND the start of each piece after a ; tab or line break
- * is guarded too: a spreadsheet splitting on ; or tabs does not honour a quote
- * that is not at the start of its own cell.
+ * ★A spreadsheet reads a leading = + - @ (or its full-width form) as a formula,
+ * also behind white space or an invisible character that an importer trims, and
+ * these words come from merchants, shoppers and strangers. Such TEXT gets an
+ * apostrophe. Text is always quoted.
+ * ★Only the START of a cell is guarded: the file carries the words the screen
+ * shows, and an apostrophe inside a text would change them.
  * ★Pass a number AS A NUMBER: it stays bare, and a negative one stays a number.
  */
-const STARTS_A_FORMULA = /^(?:[\t\r]|[\s\u200B-\u200D\u2060\uFEFF]*[=+\-@])/;
-/** A ; tab or line break with a formula character next, past anything an importer trims. */
-const BREAK_BEFORE_A_FORMULA = /([;\t\r\n])(?=(?:(?![;\t\r\n])[\s\u200B-\u200D\u2060\uFEFF])*[=+\-@])/g;
+// What an importer may trim or not show: white space, C0 controls, soft hyphen, zero-width and direction marks, BOM.
+const STARTS_A_FORMULA = /^(?:[\t\r]|[\s\u0000-\u0008\u00AD\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2064\uFEFF]*[=+\-@\uFF1D\uFF0B\uFF0D\uFF20])/;
 
 export function neutraliseFormula(text: string): string {
-  const inner = text.replace(BREAK_BEFORE_A_FORMULA, "$1'");
-  return STARTS_A_FORMULA.test(text) ? `'${inner}` : inner;
+  return STARTS_A_FORMULA.test(text) ? `'${text}` : text;
 }
 
 /**

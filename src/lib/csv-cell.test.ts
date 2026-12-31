@@ -50,12 +50,8 @@ describe("numbers and quoting", () => {
   });
 });
 
-/** A spreadsheet that splits on ; or tabs starts a cell inside the text, so the quote alone is not enough. */
-const SPLIT: Array<[string, string]> = [
-  ["Sale;=1+1", "Sale;'=1+1"],
-  ["Sale\t=1+1", "Sale\t'=1+1"],
-  ["Sale; \u200B@x;-2", "Sale;' \u200B@x;'-2"],
-];
+/** Ordinary text with a ; tab or line break before a - + or @: the file carries the same words. */
+const SAME_WORDS = ["Diwali; -20% off", "shoes;+size 9", "Offers:\n- one\n- two", "Sale\t=1+1", "Tea; @home"];
 const searchColumns = [{ key: "term", header: "Search", cell: (r: string) => r }] as unknown as Parameters<typeof reportCsv<string>>[0];
 const working = (title: string) =>
   workingCsv({
@@ -72,15 +68,22 @@ const downloads: Array<[string, (title: string) => string]> = [
   ["Google reports", (t) => reportCsv(searchColumns, [t], "INR")],
 ];
 
-describe.each(downloads)("%s: text a spreadsheet could split", (_name, build) => {
-  it.each(SPLIT)("%j is one quoted cell with no formula at any start", (title, written) => {
-    expect(build(title)).toContain(`"${written}"`);
+describe.each(downloads)("%s: text with a break inside it", (name, build) => {
+  // resultsCsv folds white space in a post title; the channel column used here does not.
+  it.each(SAME_WORDS)("%j is the same words, quoted, with no apostrophe added", (title) => {
+    const file = build(title);
+    expect(file, name).toContain(`"${title}"`);
+    expect(file).not.toContain("'");
   });
 });
 
-describe("a formula behind something an importer trims", () => {
-  it.each([" =1+1", "\u00A0+1", "\u200B=1+1", "\u2060-1", "\uFEFF@x", "\r\n=1+1"])("%j is guarded", (text) => {
-    expect(csvCell(text).startsWith(`"'`)).toBe(true);
+describe("a formula at the start of a cell, behind something an importer trims or hides", () => {
+  it.each([
+    "=1+1", " =1+1", "\u00A0+1", "\u200B=1+1", "\u2060-1", "\uFEFF@x", "\r\n=1+1", "\tplain",
+    "\u00AD=1+1", "\u200E=1+1", "\u200F=1+1", "\u202A=1+1", "\u202E=1+1", "\u180E=1+1", "\u2064=1+1", "\u0000=1+1", "\u0008=1+1",
+    "\uFF1D1+1", "\uFF0B1", "\uFF0D1", "\uFF20x",
+  ])("%j is guarded", (text) => {
+    expect(csvCell(text)).toBe(`"'${text}"`);
   });
   it("plain text is only quoted", () => {
     expect(csvCell("Buy 2; get 1 - today")).toBe('"Buy 2; get 1 - today"');
