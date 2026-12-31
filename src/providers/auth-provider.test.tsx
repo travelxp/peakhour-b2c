@@ -348,6 +348,37 @@ describe("AuthProvider", () => {
     expect(push.mock.calls).toEqual([["/auth"]]);
   });
 
+  it("a failed sign-out reads /me again", async () => {
+    getMeMock.mockResolvedValue(meOf(BIZ));
+    await mount();
+    await flush();
+    vi.mocked(logoutApi).mockReset().mockRejectedValue(new Error("no"));
+    const before = getMeMock.mock.calls.length;
+    await act(async () => { await seen.logout(); });
+    await flush();
+    expect(getMeMock.mock.calls.length).toBe(before + 1);
+  });
+
+  it("the latest destination asked for wins, a bare press leaves it, and it does not outlast its sign-out", async () => {
+    getMeMock.mockResolvedValue(meOf(BIZ));
+    await mount();
+    await flush();
+    let answer!: (ok: boolean) => void;
+    vi.mocked(logoutApi).mockReset().mockImplementation(() => new Promise<void>((done, fail) => { answer = (ok) => (ok ? done() : fail(new Error("no"))); }));
+    const press = async (ok: boolean, ...targets: unknown[]) => {
+      push.mockReset();
+      let all!: Promise<unknown>;
+      await act(async () => { all = Promise.all(targets.map((to) => seen.logout(to as never))); });
+      await act(async () => { answer(ok); await all; });
+      return push.mock.calls;
+    };
+    expect(await press(false, "/auth?next=a")).toEqual([]);
+    expect(await press(true, undefined)).toEqual([["/auth"]]); // the failed one's destination is gone
+    expect(await press(true, { type: "click" }, "/auth?next=claim")).toEqual([["/auth?next=claim"]]);
+    expect(await press(true, "/auth?next=claim", { type: "click" })).toEqual([["/auth?next=claim"]]);
+    expect(await press(true, "/auth?next=a", "/auth?next=b")).toEqual([["/auth?next=b"]]);
+  });
+
   describe("unsaved plan edits do not outlive the person or the workspace (FUP)", () => {
     it("the epoch is bumped before the switch goes out, a stash written by a page's late cleanup is cleared after the refresh, and a failed switch gives the epoch back", async () => {
       getMeMock.mockResolvedValue(meOf(BIZ));

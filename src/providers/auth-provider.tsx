@@ -219,7 +219,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   ]);
 
   const leaving = useRef<Promise<void> | null>(null);
-  const signOut = useCallback(async (to?: string) => {
+  const destination = useRef<string | undefined>(undefined);
+  const signOut = useCallback(async () => {
     // a look has no session to sign out of, and the staff member's own one in other tabs stays
     if (isLooking()) return (await import("@/lib/support-look-run")).endLook();
     try {
@@ -228,6 +229,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       // ★The cookie may still be live, so nothing here may act signed out (review of #1223, 2026-12-31): the person stays where
       // they are and is told. lib/auth has already asked /me, so a sign-out whose answer was only lost does not come here.
       toast.error("Couldn't sign out. Please try again.");
+      void queryClient.invalidateQueries({ queryKey: ME_KEY }); // ask again, as the public header marks its session stale
       return;
     }
     // ★Only now that the api has confirmed it (review of #1224): from here plan pages still open neither send nor stash. While
@@ -246,11 +248,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     // this provider instance if the layout doesn't unmount) gets a
     // clean attempt. router.push("/auth") doesn't guarantee remount.
     autoResolveAttempted.current = false;
-    router.push(typeof to === "string" ? to : "/auth");
+    router.push(destination.current ?? "/auth");
   }, [router, queryClient]);
   // One at a time: a second press while one is out gets the first one's answer.
+  // ★The latest destination asked for wins: the claim page's "Use another email" lands on its sign-in link even when another
+  // press got there first. A press with none (a menu item hands over its click event) leaves it alone.
   const logout = useCallback(
-    (to?: string) => (leaving.current ??= signOut(to).finally(() => (leaving.current = null))),
+    (to?: string) => {
+      if (typeof to === "string") destination.current = to;
+      return (leaving.current ??= signOut().finally(() => {
+        leaving.current = null;
+        destination.current = undefined;
+      }));
+    },
     [signOut]
   );
 

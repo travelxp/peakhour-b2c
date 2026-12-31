@@ -1,4 +1,4 @@
-import { api, ApiError } from "./api";
+import { api } from "./api";
 
 export interface UserPreferences {
   dateFormat?: "DD/MM/YYYY" | "MM/DD/YYYY" | "YYYY-MM-DD" | "DD-MM-YY ddd";
@@ -275,30 +275,10 @@ export async function refreshTokens(): Promise<{ user: AuthUser }> {
   return api.post<{ user: AuthUser }>("/v1/auth/refresh");
 }
 
-/** ★The api's own "unauthorised", read from its JSON. A 401 page from a proxy, a firewall or deployment protection says nothing. */
-const sessionOver = (err: unknown) => err instanceof ApiError && err.status === 401 && err.code === "UNAUTHORIZED";
-
-/** A request that has not answered in 10 s counts as failed. */
-const inTime = (request: Promise<unknown>) =>
-  new Promise((done, fail) => {
-    setTimeout(fail, 10_000);
-    request.then(done, fail);
-  });
-
-/** Resolves only when the session is over. A throw means the cookie may still be live, so say so. */
+/** Resolves only when the session is over. A throw means the cookie may still be live, so say so. The rules: lib/sign-out.ts. */
 export async function logout(): Promise<void> {
-  try {
-    await inTime(api.post("/v1/auth/logout"));
-  } catch (err) {
-    if (sessionOver(err)) return;
-    // The api may have done it and only the answer was lost: ask. Signed out, then; still named or no answer, a failure.
-    try {
-      await inTime(getMe());
-    } catch (e) {
-      if (sessionOver(e)) return;
-    }
-    throw err;
-  }
+  // Loaded on the press: the pages of the app have no bytes to spare for it, and a chunk that cannot load is a failed sign-out.
+  await (await import("./sign-out")).signOut();
 }
 
 // ── Orgs ────────────────────────────────────────────────────────

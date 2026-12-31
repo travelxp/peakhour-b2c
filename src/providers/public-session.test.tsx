@@ -77,6 +77,7 @@ const fakeFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => 
   if (path === "/v1/auth/logout" && logoutStatus !== 200) return reply(logoutStatus, { ok: false, error: { code: logoutStatus === 401 ? "UNAUTHORIZED" : "X", message: "x" } });
   if (path === "/v1/auth/logout") return reply(200, { ok: true, data: {} });
   if (path === "/v1/auth/me" && session === "in") return reply(200, { ok: true, data: ME });
+  if (path === "/v1/auth/refresh") return reply(401, { ok: false, error: { code: "NO_REFRESH_TOKEN", message: "no" } });
   return reply(401, { ok: false, error: { code: "UNAUTHORIZED", message: "no" } });
 });
 

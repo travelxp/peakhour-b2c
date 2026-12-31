@@ -440,11 +440,12 @@ class ApiClient {
    * can. Neither matters for a quote receipt; both would matter to whoever
    * reaches for this next.
    */
-  post<T>(path: string, body?: unknown, headers?: Record<string, string>) {
+  post<T>(path: string, body?: unknown, headers?: Record<string, string>, signal?: AbortSignal) {
     return this.request<T>(path, {
       method: "POST",
       body: body ? JSON.stringify(body) : undefined,
       ...(headers ? { headers } : {}),
+      ...(signal ? { signal } : {}),
     });
   }
 
