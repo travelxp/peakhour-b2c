@@ -38,7 +38,7 @@ export const LOCALE_NAMES: Record<Locale, string> = {
   "pt-BR": "Português (Brasil)",
 };
 
-/** A locale the site may render in: declared AND published. The only test a request header must pass (dotted paths skip the middleware, so the headers are caller-controlled there). */
+/** A locale the site may render in: declared AND published. The only test a request header must pass (static files skip the middleware, so the headers are caller-controlled there). */
 export function isPublishedLocale(value: unknown): value is Locale {
   return isLocale(value) && PUBLISHED_LOCALES.includes(value);
 }

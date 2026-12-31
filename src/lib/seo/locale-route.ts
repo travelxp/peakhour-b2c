@@ -71,7 +71,7 @@ export function resolveLocaleRoute(pathname: string): LocaleRoute | null {
  * middleware stamped, and the path header it stamped. The route does not trust the rewrite: it re-runs the
  * resolution from the path header and requires the very same locale and a publishable page. English is never
  * served here (its URLs are the ordinary routes), and a forged header on a path that skips the middleware
- * (a dotted path) cannot make a page render, because the path must resolve to a rewrite for this locale.
+ * (a static file) cannot make a page render, because the path must resolve to a rewrite for this locale.
  */
 export function resolveLocalizedRequest(
   localeParam: string,
