@@ -38,7 +38,7 @@ describe("buildConfirmBody", () => {
 describe("market type choices", () => {
   it("offers exactly the three the api accepts, each with the words 'Your business' uses", () => {
     expect([...MARKET_TYPE_CHOICES]).toEqual(["b2b", "b2c", "b2b2c"]);
-    expect(MARKET_TYPE_CHOICES.map((v) => MARKET_TYPE_LABEL[v])).toEqual(["Businesses (B2B)", "People (B2C)", "Both — you serve people, businesses pay (B2B2C)"]);
+    expect(MARKET_TYPE_CHOICES.map((v) => MARKET_TYPE_LABEL[v])).toEqual(["Businesses (B2B)", "People (B2C)", "Both: you serve people, businesses pay (B2B2C)"]);
     expect(isMarketTypeChoice("unknown")).toBe(false);
     expect(isMarketTypeChoice(undefined)).toBe(false);
   });

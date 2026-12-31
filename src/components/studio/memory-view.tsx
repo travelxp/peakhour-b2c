@@ -17,6 +17,7 @@ import { checkDraft, lineNote, tasteLines } from "@/lib/studio-memory";
 import { STUDIO_ROUTES, type IdeasFeedStatus } from "@/lib/studio";
 import { STUDIO_COPY } from "@/lib/studio-copy";
 import { fmtNum } from "@/lib/number-format";
+import { PeaksAmount, PeaksText } from "@/components/peaks/peaks-text";
 
 const C = STUDIO_COPY.learned;
 
@@ -193,17 +194,17 @@ export function TrendsSection({ trends, trendWindow, stale = false }: { trends: 
                 const delta: TileDelta =
                   t.unit === "percent"
                     ? { value: moved === "same" ? "no change" : C.trendPoints(t.now - t.first), tone, arrow: moved === "up" ? "▲" : moved === "down" ? "▼" : "–" }
-                    : { value: moved === "same" ? "no change" : `${C.trendFrom(t.unit === "peaks" ? fmtNum(shownFirst) : first)}${lowerIsBetter ? C.trendFewerBetter : ""}`, tone, arrow: moved === "up" ? "▲" : moved === "down" ? "▼" : "–" };
+                    : { value: moved === "same" ? "no change" : t.unit === "peaks" ? <><PeaksAmount>{C.trendFrom(fmtNum(shownFirst))}</PeaksAmount>{lowerIsBetter ? C.trendFewerBetter : ""}</> : `${C.trendFrom(first)}${lowerIsBetter ? C.trendFewerBetter : ""}`, tone, arrow: moved === "up" ? "▲" : moved === "down" ? "▼" : "–" };
                 return (
                   <div key={t.key} data-trend={t.key} data-direction={t.direction} className="min-w-0">
-                    <Tile label={title} value={now} delta={delta} source={`${C.trendSource[t.key]} · ${C.trendWindowEvidence(t.evidence.now, t.evidence.first)}`} />
+                    <Tile label={title} value={<PeaksText>{now}</PeaksText>} delta={delta} source={`${C.trendSource[t.key]} · ${C.trendWindowEvidence(t.evidence.now, t.evidence.first)}`} />
                     <p className="sr-only">{C.trendWindowSummary(title, now, first)}</p>
                   </div>
                 );
               }
               return (
                 <div key={t.key} data-trend={t.key} data-direction={t.direction} className="min-w-0">
-                  <Tile label={title} value={now} delta={{ value: C.trendDirection[t.direction], tone: directionTone }} source={`${C.trendFirst(first)}. ${C.trendEvidence(t.evidence.now, t.evidence.first)}`} />
+                  <Tile label={title} value={<PeaksText>{now}</PeaksText>} delta={{ value: C.trendDirection[t.direction], tone: directionTone }} source={<PeaksText>{`${C.trendFirst(first)}. ${C.trendEvidence(t.evidence.now, t.evidence.first)}`}</PeaksText>} />
                   <p className="sr-only">{C.trendSummary(title, now, first)}</p>
                 </div>
               );

@@ -126,7 +126,8 @@ export function formatDateTime(
     : s.numberLocale;
 
   const opts: Intl.DateTimeFormatOptions = {
-    ...(s.dateFormat ? DATE_FORMAT_OPTIONS[s.dateFormat] : {}),
+    // ★without the day here a person who chose no date format read a time alone ("ends 15:27" for something three days away)
+    ...(s.dateFormat ? DATE_FORMAT_OPTIONS[s.dateFormat] : { year: "numeric", month: "numeric", day: "numeric" }),
     hour: "numeric",
     minute: "2-digit",
     timeZone: s.timezone,

@@ -118,7 +118,7 @@ function Connected({ shop, source, onChanged, note, onDismissNote }: { shop?: st
       <ReadyBlock list={list.data} loading={list.isPending} error={list.isError} onRetry={() => void list.refetch()} />
       <WhereItWorks />
       <OrderRequests />
-      <ConnectionSettings shop={shop} source={source} onChanged={onChanged} />
+      <ConnectionSettings shop={shop} source={source} onChanged={onChanged} open={conn.data?.needsReauth === true} />
     </>
   );
 }
@@ -286,10 +286,11 @@ function StoreRow() {
   );
 }
 
-function ConnectionSettings({ shop, source, onChanged }: { shop?: string; source: Source; onChanged: () => void }) {
+/** `open`: access is lost, so the reconnect card is not folded away (the cart button's "Reconnect WhatsApp" lands here). */
+function ConnectionSettings({ shop, source, onChanged, open }: { shop?: string; source: Source; onChanged: () => void; open?: boolean }) {
   const { business } = useAuth();
   return (
-    <details className="group rounded-lg border bg-card px-4 py-3.5">
+    <details open={open} className="group rounded-lg border bg-card px-4 py-3.5">
       <summary className="cursor-pointer font-display text-[0.9375rem] font-semibold">Connection settings</summary>
       <div className="mt-3 flex flex-col gap-3">
         {business?.name ? <p className="text-sm">Business: <strong className="font-semibold">{business.name}</strong></p> : null}

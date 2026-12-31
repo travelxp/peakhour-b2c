@@ -9,8 +9,9 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { API_BASE_URL } from "@/lib/api";
 import { downloadBlob } from "@/lib/download";
+import { PeaksAmount } from "@/components/peaks/peaks-text";
 import { useCreditCharges, useCreditsRateCard } from "@/hooks/use-credits";
-import { CHARGES_CSV_PATH, chargeAmount, chargeCount, chargeStatusText, chargeWhen, shopperChargesCopy, shopperReplyPeaks } from "@/lib/charge-record";
+import { CHARGES_CSV_PATH, chargeAmount, chargeAmountSpoken, chargeCount, chargeStatusText, chargeWhen, shopperChargesCopy, shopperReplyPeaks } from "@/lib/charge-record";
 
 /**
  * Every charge, one line each: what was done, when, how many Peaks, and whether it
@@ -97,16 +98,21 @@ export function ChargeRecordCard() {
                     <TableRow key={`${c.kind}:${c.id}`} data-line-kind={c.kind}>
                       <TableCell className="whitespace-nowrap text-xs text-muted-foreground">{chargeWhen(c.at)}</TableCell>
                       <TableCell className="font-medium">{c.task}</TableCell>
-                      <TableCell className="text-right tabular-nums">{chargeAmount(c.credits)}</TableCell>
+                      <TableCell className="text-right tabular-nums">
+                        <PeaksAmount>
+                          <span aria-hidden="true">{chargeAmount(c.credits)}</span>
+                          <span className="sr-only">{chargeAmountSpoken(c.credits)}</span>
+                        </PeaksAmount>
+                      </TableCell>
                       <TableCell>
-                        {c.status === "charged" ? <span className="text-xs text-muted-foreground">{chargeStatusText(c)}</span> : <Badge variant="secondary">{chargeStatusText(c)}</Badge>}
+                        {!chargeStatusText(c) ? null : c.status === "charged" ? <span className="text-xs text-muted-foreground">{chargeStatusText(c)}</span> : <Badge variant="secondary">{chargeStatusText(c)}</Badge>}
                       </TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
               </Table>
               <div className="flex items-center justify-between gap-3 p-4">
-                <p className="text-xs text-muted-foreground">{chargeCount(lines.filter((l) => l.kind === "charge").length, lines.filter((l) => l.kind === "refund").length)} shown</p>
+                <p className="text-xs text-muted-foreground">{chargeCount(lines.filter((l) => l.kind === "charge").length, lines.filter((l) => l.kind === "refund").length, lines.filter((l) => l.kind === "bonus").length)} shown</p>
                 {charges.hasNextPage && (
                   <Button variant="outline" size="sm" onClick={() => void charges.fetchNextPage()} disabled={charges.isFetchingNextPage}>
                     {charges.isFetchingNextPage ? "Loading…" : "Show more"}

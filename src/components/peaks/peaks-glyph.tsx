@@ -37,6 +37,8 @@ export function PeaksGlyph({ size = 24, className, style, ...rest }: PeaksGlyphP
       <svg
         width={inner}
         height={inner}
+        // ★INLINE, not only attributes: Button sizes any svg without a `size-` class to 16px, which overflowed a 14px coin
+        style={{ width: inner, height: inner }}
         viewBox="0 0 24 24"
         fill="none"
         stroke={PEAKS_INK}

@@ -13,6 +13,8 @@ const api = vi.hoisted(() => ({
   repurposeQuote: vi.fn(),
 }));
 vi.mock("@/lib/api/repurpose", async (orig) => ({ ...((await orig()) as object), ...api }));
+const blogs = vi.hoisted(() => ({ getMainBlog: vi.fn() }));
+vi.mock("@/lib/api/main-blog", async (orig) => ({ ...((await orig()) as object), ...blogs }));
 const { ApiErrorStub } = vi.hoisted(() => ({
   ApiErrorStub: class extends Error {
     constructor(public code: string, message: string, public status: number) {
@@ -62,8 +64,7 @@ async function flush() {
     await new Promise((r) => setTimeout(r, 0));
   });
 }
-async function mount(initialChannels?: readonly string[]) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+async function mount(initialChannels?: readonly string[], client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   await act(async () => {
     root.render(
       <QueryClientProvider client={client}>
@@ -84,6 +85,8 @@ const tick = async (channel: string) => {
 
 beforeEach(() => {
   Object.values(api).forEach((f) => f.mockReset());
+  blogs.getMainBlog.mockReset();
+  blogs.getMainBlog.mockResolvedValue({ blogs: [], mainBlog: null, canChoose: true });
   api.recommendPlatforms.mockResolvedValue({ platformFitId: "f".repeat(24), recommendations: [rec("linkedin"), rec("x"), rec("threads", "grey")], connectedChannelsCount: 3 });
   api.repurposeQuote.mockImplementation(async (platforms: string[]) => quoteFor(platforms));
   api.repurpose.mockResolvedValue({ socialPostId: "s1", sourceTitle: "T", adaptations: [], blogDrafts: [], failedPlatforms: [] });
@@ -247,5 +250,186 @@ describe("Generate sends the receipt for the price that was shown", () => {
     expect(footer()!.textContent).toBe("Free — you are never charged for this.");
     expect(host.querySelector('[data-testid="repurpose-price-linkedin"]')!.textContent).toBe("Free");
     expect(host.textContent).not.toContain("0 Peaks");
+  });
+});
+
+describe("the main blog decides which blog is ticked (L-6)", () => {
+  const main = (channel: string | null, connected = true) =>
+    blogs.getMainBlog.mockResolvedValue({ blogs: [], mainBlog: channel ? { connectionId: "c", channel, name: "Journal", connected } : null, canChoose: true });
+  const ticked = () => ["linkedin", "wordpress", "shopify"].filter((c) => (host.querySelector(`#repurpose-${c}`) as HTMLInputElement | null)?.checked);
+  beforeEach(() => {
+    api.recommendPlatforms.mockResolvedValue({ platformFitId: "f".repeat(24), recommendations: [rec("linkedin"), rec("wordpress"), rec("shopify")], connectedChannelsCount: 3 });
+  });
+
+  it("no choice: the fit ticks both, as before", async () => {
+    main(null);
+    await mount();
+    expect(ticked()).toEqual(["linkedin", "wordpress", "shopify"]);
+  });
+
+  it("a main blog: only that one", async () => {
+    main("shopify");
+    await mount();
+    expect(ticked()).toEqual(["linkedin", "shopify"]);
+  });
+
+  it("a disconnected main blog: none, and it says so", async () => {
+    main("wordpress", false);
+    await mount();
+    expect(ticked()).toEqual(["linkedin"]);
+    expect(host.textContent).toContain("Peakhour cannot publish to your main blog right now");
+  });
+
+  it("unreadable with two blogs: none, with a retry", async () => {
+    blogs.getMainBlog.mockRejectedValue(new Error("down"));
+    await mount();
+    expect(ticked()).toEqual(["linkedin"]);
+    expect(host.textContent).toContain("Your main blog could not be read");
+  });
+
+  it("waits for a stale copy to be read again before ticking", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(["main-blog", "biz-1", "", "lite"], { blogs: [], mainBlog: { connectionId: "c", channel: "wordpress", name: "Journal", connected: true }, canChoose: true });
+    main("shopify");
+    await mount(undefined, client);
+    expect(ticked()).toEqual(["linkedin", "shopify"]);
+  });
+
+  it("says nothing about a failed read with one blog on offer", async () => {
+    api.recommendPlatforms.mockResolvedValue({ platformFitId: "f".repeat(24), recommendations: [rec("linkedin"), rec("shopify")], connectedChannelsCount: 2 });
+    blogs.getMainBlog.mockRejectedValue(new Error("down"));
+    await mount();
+    expect(ticked()).toEqual(["linkedin", "shopify"]);
+    expect(host.textContent).not.toContain("could not be read");
+  });
+
+  const tryAgain = async () => {
+    await act(async () => ([...host.querySelectorAll("button")].find((b) => b.textContent === "Try again") as HTMLButtonElement).click());
+    await flush();
+  };
+
+  it("Try again ticks the main blog once it reads", async () => {
+    blogs.getMainBlog.mockRejectedValue(new Error("down"));
+    await mount();
+    main("shopify");
+    await tryAgain();
+    expect(ticked()).toEqual(["linkedin", "shopify"]);
+  });
+
+  it("Try again leaves ticks the person has changed", async () => {
+    blogs.getMainBlog.mockRejectedValue(new Error("down"));
+    await mount();
+    await act(async () => (host.querySelector("#repurpose-wordpress") as HTMLElement).click());
+    await flush();
+    main("shopify");
+    await tryAgain();
+    expect(ticked()).toEqual(["linkedin", "wordpress"]);
+  });
+
+  const held = () => {
+    let answer!: (v: unknown) => void;
+    blogs.getMainBlog.mockImplementation(() => new Promise((r) => (answer = r)));
+    return async (channel: string) => {
+      await act(async () => answer({ blogs: [], mainBlog: { connectionId: "c", channel, name: "Journal", connected: true }, canChoose: true }));
+      await flush();
+    };
+  };
+  const press = async (channel: string) => {
+    await act(async () => (host.querySelector(`#repurpose-${channel}`) as HTMLElement).click());
+    await flush();
+  };
+
+  it("a tick made while the main blog loads keeps the other ticks", async () => {
+    const answer = held();
+    await mount();
+    await press("linkedin"); // unticks what was ticked at once
+    await answer("shopify");
+    expect(ticked()).toEqual(["shopify"]);
+  });
+
+  it("a blog ticked while the main blog loads is the merchant's choice, and the others stay", async () => {
+    const answer = held();
+    await mount();
+    expect(ticked()).toEqual(["linkedin"]);
+    await press("wordpress");
+    await answer("shopify");
+    expect(ticked()).toEqual(["linkedin", "wordpress"]);
+  });
+
+  it("with two blogs on offer Generate stays off until the blog ticks are in", async () => {
+    const answer = held();
+    await mount();
+    const generate = () => [...host.querySelectorAll("button")].find((b) => b.textContent?.startsWith("Generate")) as HTMLButtonElement;
+    expect(generate().disabled).toBe(true);
+    await answer("shopify");
+    await flush();
+    await flush();
+    expect(generate().disabled).toBe(false);
+  });
+
+  it("with one blog on offer everything is ticked without waiting for the main blog", async () => {
+    api.recommendPlatforms.mockResolvedValue({ platformFitId: "f".repeat(24), recommendations: [rec("linkedin"), rec("shopify")], connectedChannelsCount: 2 });
+    held();
+    await mount();
+    expect(ticked()).toEqual(["linkedin", "shopify"]);
+  });
+
+  const generate = () => [...host.querySelectorAll("button")].find((b) => b.textContent?.startsWith("Generate")) as HTMLButtonElement;
+  const onlyShopify = () => api.recommendPlatforms.mockResolvedValue({ platformFitId: "f".repeat(24), recommendations: [rec("linkedin"), rec("shopify")], connectedChannelsCount: 2 });
+  const cached = (blogCount: number) => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(["main-blog", "biz-1", "shopify", "full"], { blogs: Array.from({ length: blogCount }, (_, i) => ({ connectionId: `c${i}` })), mainBlog: null, canChoose: true });
+    return client;
+  };
+
+  it("one blog offered and maybe another connected: Generate waits for the main blog", async () => {
+    onlyShopify();
+    const answer = held();
+    await mount();
+    await flush();
+    expect(generate().disabled).toBe(true);
+    await answer("wordpress");
+    await flush();
+    await flush();
+    expect(ticked()).toEqual(["linkedin"]);
+    expect(generate().disabled).toBe(false);
+  });
+
+  it("a known second blog connection keeps Generate waiting too", async () => {
+    onlyShopify();
+    held();
+    await mount(undefined, cached(2));
+    await flush();
+    expect(generate().disabled).toBe(true);
+  });
+
+  it("a single blog connection in all waits for nothing", async () => {
+    onlyShopify();
+    held();
+    await mount(undefined, cached(1));
+    await flush();
+    expect(ticked()).toEqual(["linkedin", "shopify"]);
+    expect(generate().disabled).toBe(false);
+  });
+
+  it("stops saying no blog is ticked once one is", async () => {
+    main("wordpress", false);
+    await mount();
+    expect(host.textContent).toContain("so no blog is ticked");
+    await press("shopify");
+    expect(host.textContent).not.toContain("so no blog is ticked");
+  });
+
+  it("does not say it over a caller's own ticked blog", async () => {
+    main("wordpress", false);
+    await mount(["shopify"]);
+    expect(ticked()).toEqual(["shopify"]);
+    expect(host.textContent).not.toContain("so no blog is ticked");
+  });
+
+  it("a caller's own list still wins", async () => {
+    main("shopify");
+    await mount(["wordpress"]);
+    expect(ticked()).toEqual(["wordpress"]);
   });
 });

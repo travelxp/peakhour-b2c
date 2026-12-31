@@ -39,6 +39,8 @@ export interface AddBusinessPrice {
   /** Terms the discounted price lasts; null = for as long as the plan is
    *  kept. Absent with no campaign, as /plans spells it. */
   discountDurationTerms?: number | null;
+  /** A discount that ends: the first day the list price is charged. */
+  discountFullPriceAt?: string;
   /** The overlay's own tax line ("Tax included", "Excludes applicable
    *  taxes", "Taxes calculated at checkout"), absent on an older api. */
   taxLabel?: string;

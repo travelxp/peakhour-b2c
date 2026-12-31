@@ -71,7 +71,7 @@ const flow = (extra: Partial<React.ComponentProps<typeof AuthFlow>> = {}) => (
 );
 
 describe("/auth, email step", () => {
-  it("has one h1, a labelled required email field with the same autocomplete, and the claims panel", async () => {
+  it("has one h1, a labelled required email field with the same autocomplete, and the panel of five products", async () => {
     await render(flow());
     expect(host.querySelectorAll("h1")).toHaveLength(1);
     expect(one("h1").textContent).toBe("Sign in with a link to your email.");
@@ -83,7 +83,17 @@ describe("/auth, email step", () => {
     const submit = button(/Email me a sign-in link/);
     expect(submit.type).toBe("submit");
     expect(submit.getAttribute("aria-disabled")).toBe("false");
-    expect(host.querySelectorAll('section[aria-label="What Peakhour does"]')).toHaveLength(2);
+    const panel = host.querySelectorAll('section[aria-label="What Peakhour does"]');
+    expect(panel).toHaveLength(1);
+    // The form is read before the panel, whatever the CSS draws first.
+    expect(one("form").compareDocumentPosition(panel[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect([...panel[0].querySelectorAll(".kit-auth-nm")].map((n) => n.textContent)).toEqual([
+      "Commerce",
+      "Content",
+      "Growth",
+      "Support Coming soon",
+      "Presence Beta",
+    ]);
     expect(host.querySelector('a[href="/terms"]')).toBeTruthy();
     expect(host.querySelector('a[href="/privacy-policy"]')).toBeTruthy();
     expectNoUtilitiesOnKitElements();
@@ -256,5 +266,37 @@ describe("/auth/accept-invite", () => {
     expect(host.querySelector('[role="status"]')).toBeTruthy();
     expect(host.querySelectorAll("h1")).toHaveLength(1);
     expectNoUtilitiesOnKitElements();
+  });
+});
+
+/** The claim in `?next=` goes with the sign-in request, so the api can admit a new merchant (WordPress: owner, 2026-12-26). */
+describe("/auth, arriving from a claim link", () => {
+  const send = async (next: string) => {
+    query.value = `next=${encodeURIComponent(next)}`;
+    vi.mocked(sendMagicLink).mockResolvedValue({ outcome: "sent" } as never);
+    await render(flow());
+    const email = byLabel("Work email");
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(email, "a@b.co");
+      email.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => {
+      button(/Email me a sign-in link/).form!.requestSubmit();
+    });
+    return vi.mocked(sendMagicLink).mock.calls[0]![1];
+  };
+
+  it("a WordPress claim link sends the site and token, and returns to the claim page", async () => {
+    const next = "/claim/wordpress?site=0123456789abcdef01234567&t=tok";
+    expect(await send(next)).toEqual({ returnTo: next, wordpressClaim: { site: "0123456789abcdef01234567", token: "tok" } });
+  });
+
+  it("a Shopify claim link sends what it always did", async () => {
+    const next = "/claim/shopify?store=abc&t=tok";
+    expect(await send(next)).toEqual({ returnTo: next, shopifyClaim: { store: "abc", token: "tok" } });
+  });
+
+  it.each(["/claim/wordpress?site=abc", "/dashboard?site=abc&t=tok"])("%s sends no claim", async (next) => {
+    expect(await send(next)).toEqual({ returnTo: next });
   });
 });

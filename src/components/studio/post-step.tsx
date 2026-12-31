@@ -18,7 +18,7 @@ import { scheduler } from "@/lib/scheduler/client";
 import { sourceTextHash } from "@/lib/scheduler/source-hash";
 import { STUDIO_ROUTES } from "@/lib/studio";
 import { STUDIO_COPY } from "@/lib/studio-copy";
-import { adPlatformLabel, adPlatformOf, captionLength, captionProblem, channelByKey, channelLabel, createDraftLink, mediaFor, shortenedLines, type ReadyVersion } from "@/lib/studio-publish";
+import { adPlatformLabel, adPlatformOf, captionLength, captionProblem, channelByKey, channelLabel, createDraftLink, mediaFor, shortenedLines, tallShape, type ReadyVersion } from "@/lib/studio-publish";
 import { cn } from "@/lib/utils";
 
 import { formatInBusinessZone, DATETIME_MEDIUM } from "@/lib/zoned-format";
@@ -67,6 +67,10 @@ export interface PostStepViewProps {
   adPending: boolean;
   /** Content › Create with the picture attached; absent for words and while no size can go. */
   create?: { href: string; size: string; textLeftOut?: true };
+  /** The shape's name ("Story", "Reel") when that shape is why Create is not offered. */
+  createNotFor?: string;
+  /** A Story or Reel picture: Peakhour cannot publish either, so the captions, the time, Post it and Schedule it are not shown and a line says why. */
+  tallOnly?: "story" | "reel";
   /** What Make's "Where will you use it?" said: that way on comes first, above the captions. */
   chosenUse?: "post" | "ad";
   adNote?: { text: string; growthHref: string; shortened?: string[] };
@@ -130,6 +134,7 @@ export function PostStepView(p: PostStepViewProps) {
   const noPicture = p.wordsOnly ? [] : p.channels.filter((c) => mediaFor(c, p.versions, p.media).length === 0);
   const anyProblem = problems.some(Boolean) || noPicture.length > 0;
   const first = p.chosenUse === "ad" || (p.chosenUse === "post" && p.create) ? p.chosenUse : undefined;
+  const notFor = p.tallOnly ? P.noTall[p.tallOnly] : !p.create && p.createNotFor ? P.createFeedOnly(p.createNotFor) : undefined;
   const createButton = p.create && (
     <Button asChild variant={first === "post" ? "default" : "outline"} className="h-11">
       {/* no prefetch: the address holds the caption, so each letter typed would be a new page to fetch */}
@@ -174,6 +179,12 @@ export function PostStepView(p: PostStepViewProps) {
           {first === "ad" && adResult}
         </section>
       )}
+      {notFor && p.chosenUse === "post" && (
+        <section className="space-y-2 rounded-lg border bg-muted/40 p-3" data-slot="studio-chosen-use">
+          <p className="text-sm font-medium">{P.chose.post}</p>
+          <p className="text-sm text-muted-foreground">{notFor}</p>
+        </section>
+      )}
       {p.channels.map((c, i) => {
         const label = channelLabel(c);
         const text = p.captions[c] ?? "";
@@ -194,22 +205,26 @@ export function PostStepView(p: PostStepViewProps) {
                 ) : null;
               })}
             </div>
-            <Label htmlFor={id} className="text-sm">
-              {P.captionFor(label)}
-            </Label>
-            <Textarea
-              id={id}
-              value={text}
-              rows={4}
-              aria-invalid={problem === "too_long"}
-              aria-describedby={`${id}-count`}
-              onChange={(e) => p.onCaption(c, e.target.value)}
-            />
-            <p id={`${id}-count`} className={cn("text-xs", problem ? "text-destructive" : "text-muted-foreground")} aria-live="polite">
-              {max !== undefined ? P.captionCount(captionLength(text), max) : null}
-              {problem === "too_long" && max !== undefined && ` ${P.captionTooLong(label, max)}`}
-              {problem === "required" && ` ${P.captionRequired}`}
-            </p>
+            {!p.tallOnly && (
+              <>
+                <Label htmlFor={id} className="text-sm">
+                  {P.captionFor(label)}
+                </Label>
+                <Textarea
+                  id={id}
+                  value={text}
+                  rows={4}
+                  aria-invalid={problem === "too_long"}
+                  aria-describedby={`${id}-count`}
+                  onChange={(e) => p.onCaption(c, e.target.value)}
+                />
+                <p id={`${id}-count`} className={cn("text-xs", problem ? "text-destructive" : "text-muted-foreground")} aria-live="polite">
+                  {max !== undefined ? P.captionCount(captionLength(text), max) : null}
+                  {problem === "too_long" && max !== undefined && ` ${P.captionTooLong(label, max)}`}
+                  {problem === "required" && ` ${P.captionRequired}`}
+                </p>
+              </>
+            )}
           </fieldset>
         );
       })}
@@ -220,49 +235,54 @@ export function PostStepView(p: PostStepViewProps) {
         </p>
       )}
 
-      <p className="text-xs text-muted-foreground">{p.disclosure}</p>
-
-      <fieldset className="space-y-2">
-        <legend className="text-sm font-medium">{P.when}</legend>
-        <div role="radiogroup" aria-label={P.when} className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-1">
-          {(["now", "later"] as const).map((w) => (
-            <button
-              key={w}
-              type="button"
-              role="radio"
-              aria-checked={p.when === w}
-              onClick={() => p.onWhen(w)}
-              className={cn(
-                "h-11 rounded-md px-3 text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                p.when === w ? "bg-background shadow-sm" : "text-muted-foreground",
-              )}
-            >
-              {w === "now" ? P.now : P.later}
-            </button>
-          ))}
-        </div>
-      </fieldset>
-
-      {p.failure && (
-        <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
-          {p.failure}{" "}
-          <Link href="/dashboard/calendar" className="font-medium underline underline-offset-2">
-            {P.seeCalendar}
-          </Link>
-        </p>
-      )}
-
-      {p.when === "now" ? (
+      {/* ★Owner 2026-12-28: a Story or Reel picture has no way to go out (the scheduler would send it as a feed post, in a shape Instagram refuses), so nothing here offers to. */}
+      {!p.tallOnly && (
         <>
-          {p.zoneNote}
-          <Button type="button" className="h-12" disabled={anyProblem || p.posting || Boolean(p.zoneNote)} aria-busy={p.posting} onClick={p.onPostNow}>
-            {p.posting ? P.posting : P.postIt}
-          </Button>
+          <p className="text-xs text-muted-foreground">{p.disclosure}</p>
+
+          <fieldset className="space-y-2">
+            <legend className="text-sm font-medium">{P.when}</legend>
+            <div role="radiogroup" aria-label={P.when} className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-1">
+              {(["now", "later"] as const).map((w) => (
+                <button
+                  key={w}
+                  type="button"
+                  role="radio"
+                  aria-checked={p.when === w}
+                  onClick={() => p.onWhen(w)}
+                  className={cn(
+                    "h-11 rounded-md px-3 text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    p.when === w ? "bg-background shadow-sm" : "text-muted-foreground",
+                  )}
+                >
+                  {w === "now" ? P.now : P.later}
+                </button>
+              ))}
+            </div>
+          </fieldset>
+
+          {p.failure && (
+            <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+              {p.failure}{" "}
+              <Link href="/dashboard/calendar" className="font-medium underline underline-offset-2">
+                {P.seeCalendar}
+              </Link>
+            </p>
+          )}
+
+          {p.when === "now" ? (
+            <>
+              {p.zoneNote}
+              <Button type="button" className="h-12" disabled={anyProblem || p.posting || Boolean(p.zoneNote)} aria-busy={p.posting} onClick={p.onPostNow}>
+                {p.posting ? P.posting : P.postIt}
+              </Button>
+            </>
+          ) : anyProblem ? (
+            <p className="text-sm text-muted-foreground">{P.captionRequired}</p>
+          ) : (
+            p.schedule
+          )}
         </>
-      ) : anyProblem ? (
-        <p className="text-sm text-muted-foreground">{P.captionRequired}</p>
-      ) : (
-        p.schedule
       )}
 
       <div className="space-y-2 border-t pt-3">
@@ -277,6 +297,7 @@ export function PostStepView(p: PostStepViewProps) {
           </Button>
         </div>
         {first !== "post" && p.create && <p className="text-xs text-muted-foreground">{createNote(p.create)}</p>}
+        {notFor && p.chosenUse !== "post" && <p className="text-xs text-muted-foreground">{notFor}</p>}
         {first !== "ad" && adResult}
       </div>
     </div>
@@ -507,6 +528,8 @@ export function PostStep({
       onUseInAd={() => useInAd.mutate()}
       adPending={useInAd.isPending}
       create={words ? undefined : (createDraftLink(versions, media, captions, P.createLabel, sent) ?? undefined)}
+      createNotFor={words || versions.length === 0 || versions.some((v) => v.format === "feed") ? undefined : versions[0]!.label}
+      tallOnly={!words && versions.every((v) => tallShape(v.format)) ? tallShape(versions[0]?.format) : undefined}
       chosenUse={chosenUse}
       adNote={adNote}
       adError={adError}

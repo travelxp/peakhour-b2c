@@ -20,9 +20,11 @@ const push = vi.fn();
 const discardUnstarted = vi.fn();
 let pressGate: Promise<void> | undefined;
 let wholeCap = "on";
+let previewsCap = "on";
 let noAiDefault = false;
 let quoteNotReleased = false;
 let quoteValue: Props | undefined;
+let tabQuoteValues: Record<number, Props | undefined> | undefined;
 let pressError: unknown;
 let images: Props = {};
 let referenceCap = "on";
@@ -68,7 +70,7 @@ const readCreative = vi.fn();
 vi.mock("@/lib/api/creative-studio", async (orig) => ({ ...(await orig<object>()), studioApi: { creative: (id: string) => readCreative(id) } }));
 vi.mock("@/hooks/use-studio", () => ({
   usePostIdeas: () => ({ data: undefined, errorUpdatedAt: 0 }),
-  useStudioAvailability: () => ({ loading: availLoading, capabilities: { previews: "on", textAds: "on", reference: referenceCap, wholePicture: wholeCap }, settings: { noAiPeople: noAiDefault } }),
+  useStudioAvailability: () => ({ loading: availLoading, capabilities: { previews: previewsCap, textAds: "on", reference: referenceCap, wholePicture: wholeCap }, settings: { noAiPeople: noAiDefault } }),
   useStudioPrefs: () => ({ proTools: false }),
 }));
 vi.mock("@/hooks/use-studio-flow", () => ({
@@ -80,7 +82,7 @@ vi.mock("@/hooks/use-studio-flow", () => ({
   useUnsavedPreviewsQuote: (count: number, enabled: boolean) => ({ quote: enabled ? { main: { token: `unsaved-${count}`, peaks: count * 60, expiresAt: Date.now() + 15 * 60_000 }, cutout: null, totalPeaks: count * 60 } : undefined, loading: false, unavailable: false, notReleased: false, refetch: vi.fn() }),
   usePressQuote: (...a: unknown[]) => {
     quoteCalls.push(a);
-    return { quote: quoteValue, loading: false, unavailable: true, notReleased: quoteNotReleased, refetch: vi.fn() };
+    return { quote: tabQuoteValues ? tabQuoteValues[a[2] as number] : quoteValue, loading: false, unavailable: true, notReleased: quoteNotReleased, refetch: vi.fn() };
   },
   useProductImages: () => images,
   useStudioAbilities: () => ({ canMake: true }),
@@ -121,9 +123,11 @@ beforeEach(() => {
   readCreative.mockReset().mockResolvedValue({ status: "brief" });
   discardUnstarted.mockReset().mockResolvedValue(true);
   wholeCap = "on";
+  previewsCap = "on";
   noAiDefault = false;
   quoteNotReleased = false;
   quoteValue = undefined;
+  tabQuoteValues = undefined;
   pressError = undefined;
   images = { products: [], data: { pages: [] }, hasNextPage: false, isFetchingNextPage: false, fetchNextPage: vi.fn() };
   create.mockReset().mockResolvedValue(created);
@@ -151,6 +155,23 @@ describe("a plan with no product saves on its own", () => {
     await type("A table");
     await settle();
     expect(create).toHaveBeenCalledTimes(1);
+  });
+  it("★a product picked with a linked photo (not in the store's photo list) is made with that photo, never blocked", async () => {
+    await render();
+    await act(async () => pickerProps.onChange?.(["p9"], [{ id: "p9", title: "Lamp", photo: { mediaId: "m9", url: "https://x/9.jpg" } }]));
+    await settle();
+    expect(last.block ?? null).toBeNull();
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({ productIds: ["p9"], photoMediaIds: ["m9"] }));
+    expect(last.products[0]).toEqual(expect.objectContaining({ hasPhoto: true, photoUrl: "https://x/9.jpg" }));
+  });
+  it("a product already on the plan keeps the Library photo it had when the picker is used again", async () => {
+    images = { ...images, products: [{ id: "p1", title: "Saree", photo: { mediaId: "lib1", url: "https://x/lib.jpg" } }] };
+    await render();
+    await act(async () => pickerProps.onChange?.(["p1"], [{ id: "p1", title: "Saree" }]));
+    await act(async () => pickerProps.onChange?.(["p1"], [{ id: "p1", title: "Saree", photo: { mediaId: "other", url: "https://x/other.jpg" } }]));
+    await settle();
+    expect(last.products[0].photoUrl).toBe("https://x/lib.jpg");
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({ photoMediaIds: ["lib1"] }));
   });
   it("a plan with a product still waits for the photo lookup", async () => {
     images = { ...images, data: undefined };
@@ -459,6 +480,46 @@ describe("the price is asked of the plan as saved", () => {
   });
 });
 
+describe("the price on the 2 / 4 / 6 tabs", () => {
+  // the cut-out is part of the total: a tab reading the previews' own figure would be 30 short
+  const priced = (totalPeaks: number) => ({ main: { token: `t${totalPeaks}`, peaks: totalPeaks - 30, expiresAt: Date.now() + 15 * 60_000 }, cutout: null, totalPeaks });
+
+  it("each tab is that count's own quote with the cut-out in it, the chosen one is the button's, and one not read is left out", async () => {
+    tabQuoteValues = { 2: priced(178), 4: priced(300) };
+    await render();
+    await type("A table");
+    await settle();
+    expect(last.countPrices).toEqual({ 2: 180, 4: 300 });
+    expect(last.quote.peaks).toBe(300);
+    await act(async () => void last.onCount(2));
+    await settle();
+    expect(last.countPrices[2]).toBe(180);
+    expect(last.quote.peaks).toBe(178);
+  });
+
+  it("a plan with a count outside 2 / 4 / 6 has the button's price on its own tab", async () => {
+    tabQuoteValues = { 2: priced(120), 3: priced(178) };
+    await render();
+    await type("A table");
+    await settle();
+    await act(async () => void last.onCount(3));
+    await settle();
+    expect(last.countPrices).toEqual({ 2: 120, 3: 180 });
+  });
+
+  it("asks every count of the same saved plan, so switching the count does not ask a new one", async () => {
+    await render();
+    await type("A table");
+    await settle();
+    const versions = (n: number) => quoteCalls.filter((c) => c[2] === n && c[3]).map((c) => c[4]);
+    const before = versions(4).at(-1);
+    expect([versions(2).at(-1), versions(6).at(-1)]).toEqual([before, before]);
+    await act(async () => void last.onCount(6));
+    await settle();
+    expect(versions(6).at(-1)).toBe(before);
+  });
+});
+
 describe("the page's one-shot ask", () => {
   it("a plain open does nothing", async () => {
     await render();
@@ -531,6 +592,43 @@ describe("a save the api settled is not 'still saving'", () => {
     await settle();
     expect(last.saveFailed).toBe(true);
     expect(last.saving).toBe(true);
+  });
+});
+
+describe("product previews off, pictures with no product on", () => {
+  /** ★The 2026-12-28 report: the cut-out step was off (no key on dev) and Start from scratch said "coming soon" though it needs no cut-out. */
+  it("a plan with no product can be made; choosing a product says coming soon; removing it opens it again", async () => {
+    previewsCap = "coming_soon";
+    await render();
+    await type("A table");
+    await settle();
+    expect(last.previews).toBe("on");
+    expect(create).toHaveBeenCalledTimes(1);
+    await act(async () => pickerProps.onChange(["p1"], [{ id: "p1", title: "Saree" }]));
+    expect(last.previews).toBe("coming_soon");
+    await act(async () => last.onRemoveProduct("p1"));
+    expect(last.previews).toBe("on");
+  });
+});
+
+describe("review of 2026-12-28", () => {
+  /** A searched-for product sits on a later page of the Library: its photo is enough, the other pages are not waited for. */
+  it("saves a plan once every chosen product has its photo, though more pages of photos remain", async () => {
+    images = { products: [{ id: "p1", title: "Saree", photo: { mediaId: "m1" } }], data: { pages: [] }, hasNextPage: true, isFetchingNextPage: false, fetchNextPage: vi.fn() };
+    await render();
+    await act(async () => pickerProps.onChange(["p1"], [{ id: "p1", title: "Saree" }]));
+    await settle();
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+  it("a refused product press does not keep the no-product plan closed after the product is removed", async () => {
+    images = { products: [{ id: "p1", title: "Saree", photo: { mediaId: "m1" } }], data: { pages: [] }, hasNextPage: false, isFetchingNextPage: false, fetchNextPage: vi.fn() };
+    create.mockRejectedValueOnce(new ApiError("CREATIVE_NOT_RELEASED", "off", 409));
+    await render();
+    await act(async () => pickerProps.onChange(["p1"], [{ id: "p1", title: "Saree" }]));
+    await settle();
+    expect(last.previews).toBe("coming_soon");
+    await act(async () => last.onRemoveProduct("p1"));
+    expect(last.previews).toBe("on");
   });
 });
 
@@ -829,5 +927,54 @@ describe("MAKE3 round 2: a saved plan shows its reference", () => {
     savedCreative = saved(undefined);
     await render({ scratchFields: true, free: false });
     expect(last.scratch.reference).toEqual({ mediaId: "m1" });
+  });
+});
+
+describe("a suggestion opened from the simple page", () => {
+  const startPlan = { plan: { ideaId: "i9", ideaKind: "festival", title: "T", why: "", products: [], scene: "A table", language: "en", format: "feed", timeZone: "UTC" } };
+  it("★saves no idea until previews are bought", async () => {
+    quoteValue = { main: { token: "t", peaks: 240, expiresAt: Date.now() + 15 * 60_000 }, cutout: null, totalPeaks: 240 };
+    await render({ startPlan });
+    await settle();
+    expect(create.mock.calls[0]![0]).not.toHaveProperty("ideaId");
+    expect(patch).not.toHaveBeenCalled();
+    await act(async () => void last.onMake());
+    expect(pressCalls).toHaveLength(1);
+    expect(patch).toHaveBeenCalledWith({ ideaId: "i9", ideaKind: "festival" });
+  });
+  it("★carries the photo chosen there", async () => {
+    quoteValue = { main: { token: "t", peaks: 240, expiresAt: Date.now() + 15 * 60_000 }, cutout: null, totalPeaks: 240 };
+    await render({ startPlan: { plan: { ...startPlan.plan, products: [{ id: "p1", title: "P", mediaId: "m-chosen", photoUrl: "https://x/c.jpg" }] } } });
+    await settle();
+    expect(create.mock.calls[0]![0]).toMatchObject({ productIds: ["p1"], photoMediaIds: ["m-chosen"] });
+  });
+  const withProduct = { plan: { ...startPlan.plan, products: [{ id: "p1", title: "Saree", mediaId: "m1" }] } };
+  const priced = () => (quoteValue = { main: { token: "t", peaks: 240, expiresAt: Date.now() + 15 * 60_000 }, cutout: null, totalPeaks: 240 });
+  const linked = () => patch.mock.calls.filter((c) => "ideaId" in (c[0] as object));
+
+  it("★links the idea while the plan is still that suggestion", async () => {
+    priced();
+    await render({ startPlan: withProduct });
+    await settle();
+    await act(async () => void last.onMake());
+    expect(linked()).toHaveLength(1);
+  });
+
+  it("★another product, or words instead of a picture, links no idea", async () => {
+    for (const change of [() => pickerProps.onChange(["p9"], [{ id: "p9", title: "Lamp", photo: { mediaId: "m9", url: "https://x/9.jpg" } }]), () => last.onKind("words")]) {
+      priced();
+      pressCalls.length = 0;
+      await render({ startPlan: withProduct });
+      await settle();
+      await act(async () => void change());
+      await settle();
+      await settle();
+      await act(async () => void last.onMake());
+      expect(pressCalls).toHaveLength(1);
+      expect(linked()).toHaveLength(0);
+      await act(async () => root.unmount());
+      host.remove();
+      await render({});
+    }
   });
 });

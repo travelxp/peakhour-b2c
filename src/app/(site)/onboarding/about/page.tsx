@@ -9,21 +9,14 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
-  Card,
-  CardContent,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Badge } from "@/components/ui/badge";
-import { Sparkles, ArrowLeft, ArrowRight, AlertCircle } from "lucide-react";
+import { ArrowLeft, ArrowRight } from "lucide-react";
+import { SetupAlert, SetupCard, SetupHead, SetupSpinner, setupMainButton } from "@/components/onboarding/setup-parts";
 import { HOME_ROUTE } from "@/lib/nav-home";
 import { AddBusinessDialog } from "@/components/upgrade/add-business-dialog";
 import { isBusinessLimit } from "@/lib/add-business";
@@ -195,169 +188,140 @@ export default function AboutPage() {
   const lowConfidence = profile.confidence < 0.6;
   const initials = getInitials(profile.displayName);
 
-  return (
-    <div className="space-y-8">
-      <div className="space-y-3 text-center">
-        <h1 className="text-4xl font-semibold tracking-tight">Is this you?</h1>
-        <p className="text-lg text-muted-foreground">
-          We read your page. Here&apos;s what we got — confirm or fix anything
-          that&apos;s wrong.
-        </p>
-      </div>
+  const location = [profile.location?.city, profile.location?.country].filter(Boolean).join(", ");
 
-      <Card className="border-2">
-        <CardHeader>
-          <div className="flex items-start gap-4">
-            <Avatar
-              avatarUrl={isHttpUrl(profile.avatarUrl) ? profile.avatarUrl! : undefined}
-              initials={initials}
-            />
-            <div className="flex-1 min-w-0">
-              {editing ? (
+  return (
+    <div className="space-y-3.5">
+      <SetupHead title="Is this you?">
+        We read your page. Here&apos;s what we got. Confirm it, or fix anything that&apos;s wrong.
+      </SetupHead>
+
+      {lowConfidence && (
+        <div className="rounded-lg border border-warning/30 bg-warning/10 px-3.5 py-2.5 text-sm text-warning-on-tint">
+          <b className="font-semibold">We&apos;re not 100% sure.</b> Your {urlKindLabel(urlKind)} didn&apos;t give us much to work with. Tap Edit
+          details to fix anything that&apos;s wrong.
+        </div>
+      )}
+
+      <SetupCard>
+        <div className="flex items-center gap-3">
+          <Avatar
+            avatarUrl={isHttpUrl(profile.avatarUrl) ? profile.avatarUrl! : undefined}
+            initials={initials}
+          />
+          <div className="min-w-0 flex-1">
+            {editing ? (
+              <Field id="display-name" label="Name">
                 <Input
+                  id="display-name"
                   value={displayName}
                   onChange={(e) => setDisplayName(e.target.value)}
-                  className="text-xl font-semibold h-9"
+                  className="h-11"
                   autoFocus
                 />
-              ) : (
-                <CardTitle className="text-2xl truncate">
-                  {profile.displayName}
-                </CardTitle>
-              )}
-              <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                <Badge variant="secondary" className="capitalize">
-                  {profile.type}
-                </Badge>
-                <span>·</span>
-                <span>{hostname}</span>
-                {!lowConfidence && (
-                  <>
-                    <span>·</span>
-                    <span className="inline-flex items-center gap-1 text-success-on-tint">
-                      <Sparkles className="h-3 w-3" />
-                      {confidencePct}% confident
-                    </span>
-                  </>
-                )}
-              </div>
-            </div>
-          </div>
-        </CardHeader>
-
-        <CardContent className="space-y-5">
-          <div className="space-y-2">
-            <Label htmlFor="description">Description</Label>
-            {editing ? (
-              <Input
-                id="description"
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                className="h-11"
-              />
+              </Field>
             ) : (
-              <p className="text-base leading-relaxed">{profile.description}</p>
+              <>
+                <h2 className="wrap-break-word font-display text-xl leading-tight font-semibold tracking-tight">{profile.displayName}</h2>
+                <p className="mt-0.5 wrap-break-word text-[13px] text-muted-foreground">
+                  <span className="capitalize">{profile.type}</span> · {hostname}
+                  {!lowConfidence && (
+                    <>
+                      {" "}
+                      · <span className="text-success-on-tint">{confidencePct}% confident</span>
+                    </>
+                  )}
+                </p>
+              </>
             )}
           </div>
+        </div>
 
-          <div className="space-y-2">
-            <Label htmlFor="category">Category</Label>
-            {editing ? (
-              <Select value={businessCategory} onValueChange={setBusinessCategory}>
-                <SelectTrigger id="category">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {BUSINESS_CATEGORIES.map((c) => (
-                    <SelectItem key={c.value} value={c.value}>
-                      {c.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            ) : (
-              <p className="text-base">
-                {BUSINESS_CATEGORIES.find((c) => c.value === profile.businessCategory)?.label
-                  ?? profile.businessCategory}
-              </p>
-            )}
+        {editing ? (
+          <>
+            <Field id="description" label="Description">
+              <Input id="description" value={description} onChange={(e) => setDescription(e.target.value)} className="h-11" />
+            </Field>
+            <div className="grid gap-3.5 sm:grid-cols-2">
+              <Field id="category" label="Category">
+                <Select value={businessCategory} onValueChange={setBusinessCategory}>
+                  <SelectTrigger id="category" className="w-full data-[size=default]:h-11">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {BUSINESS_CATEGORIES.map((c) => (
+                      <SelectItem key={c.value} value={c.value}>
+                        {c.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Field>
+              <Field id="business-type" label="What you sell">
+                <Input
+                  id="business-type"
+                  value={businessType}
+                  maxLength={BUSINESS_TYPE_MAX}
+                  onChange={(e) => setBusinessType(e.target.value)}
+                  placeholder="For example: handmade candles"
+                  className="h-11"
+                />
+              </Field>
+            </div>
+          </>
+        ) : (
+          <dl className="grid gap-x-4 text-sm sm:grid-cols-[120px_minmax(0,1fr)] sm:gap-y-2.5">
+            <Fact label="Description">{profile.description}</Fact>
+            <Fact label="Category">
+              {BUSINESS_CATEGORIES.find((c) => c.value === profile.businessCategory)?.label ?? profile.businessCategory}
+            </Fact>
+            <Fact label="What you sell">
+              {profile.businessType || <span className="text-muted-foreground">We could not tell. Tap Edit details to say.</span>}
+            </Fact>
+            {profile.location?.city && <Fact label="Location">{location}</Fact>}
+          </dl>
+        )}
+
+        <fieldset className="space-y-1.5" disabled={submitting}>
+          <legend className="pb-1.5 text-[13px] font-semibold">Who you sell to <span className="font-normal text-muted-foreground">(optional)</span></legend>
+          <RadioGroup
+            value={marketType}
+            onValueChange={(v) => setMarketType(isMarketTypeChoice(v) ? v : "")}
+            aria-label="Who you sell to"
+            className="gap-1.5"
+          >
+            {MARKET_TYPE_CHOICES.map((v) => (
+              <Label
+                key={v}
+                htmlFor={`market-type-${v}`}
+                className="cursor-pointer gap-2.5 rounded-lg border px-3 py-[9px] text-[13.5px] leading-snug font-normal has-data-[state=checked]:border-primary has-data-[state=checked]:ring-1 has-data-[state=checked]:ring-primary has-data-[state=checked]:ring-inset"
+              >
+                <RadioGroupItem id={`market-type-${v}`} value={v} className="border-muted-foreground" />
+                {MARKET_TYPE_LABEL[v]}
+              </Label>
+            ))}
+          </RadioGroup>
+        </fieldset>
+
+        {error && <SetupAlert>{error}</SetupAlert>}
+        {buyingFor !== null && (
+          <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/40 px-3.5 py-2.5 text-sm">
+            <span className="min-w-[200px] flex-1">Each business has its own plan. Buy one for {buyingFor.name || "this business"} to add it.</span>
+            <AddBusinessLauncher key={buyingFor.n} name={buyingFor.name} />
           </div>
+        )}
+        {roleNote ? <p className="text-micro text-muted-foreground">{roleNote}</p> : null}
 
-          <div className="space-y-2">
-            <Label htmlFor="business-type">What you sell</Label>
-            {editing ? (
-              <Input
-                id="business-type"
-                value={businessType}
-                maxLength={BUSINESS_TYPE_MAX}
-                onChange={(e) => setBusinessType(e.target.value)}
-                placeholder="For example: handmade candles"
-                className="h-11"
-              />
-            ) : (
-              <p className="text-base">{profile.businessType || "We could not tell. Tap Edit details to say."}</p>
-            )}
-          </div>
-
-          <fieldset className="space-y-2" disabled={submitting}>
-            <legend className="text-sm font-medium leading-none">Who you sell to <span className="font-normal text-muted-foreground">(optional)</span></legend>
-            <RadioGroup
-              value={marketType}
-              onValueChange={(v) => setMarketType(isMarketTypeChoice(v) ? v : "")}
-              aria-label="Who you sell to"
-              className="gap-2"
-            >
-              {MARKET_TYPE_CHOICES.map((v) => (
-                <div key={v} className="flex items-center gap-2">
-                  <RadioGroupItem id={`market-type-${v}`} value={v} />
-                  <Label htmlFor={`market-type-${v}`} className="font-normal">{MARKET_TYPE_LABEL[v]}</Label>
-                </div>
-              ))}
-            </RadioGroup>
-          </fieldset>
-
-          {profile.location?.city && (
-            <div className="space-y-2">
-              <Label>Location</Label>
-              <p className="text-base">
-                {[profile.location.city, profile.location.country].filter(Boolean).join(", ")}
-              </p>
-            </div>
-          )}
-
-          {lowConfidence && (
-            <div className="flex items-start gap-2 rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-sm text-warning-on-tint">
-              <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
-              <div>
-                We&apos;re not 100% sure — your {urlKindLabel(urlKind)} didn&apos;t
-                give us much to work with. Tap <strong>Edit details</strong> to fix
-                anything that&apos;s wrong.
-              </div>
-            </div>
-          )}
-
-          {error && (
-            <div role="alert" className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">
-              {error}
-            </div>
-          )}
-          {buyingFor !== null && (
-            <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-md border bg-muted/40 px-3 py-2 text-sm">
-              <span>Each business has its own plan. Buy one for {buyingFor.name || "this business"} to add it.</span>
-              <AddBusinessLauncher key={buyingFor.n} name={buyingFor.name} />
-            </div>
-          )}
-        </CardContent>
-
-        <CardFooter className="flex flex-col gap-3 sm:flex-row sm:justify-between">
-          <div className="flex gap-2">
+        {/* On a phone the main button comes first and the two others share the row under it. */}
+        <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex gap-2 *:h-11 *:flex-1 sm:*:h-9 sm:*:flex-none">
             <Button
               variant="ghost"
               onClick={() => router.push("/onboarding/add-business")}
               disabled={submitting}
               className="text-muted-foreground"
             >
-              <ArrowLeft className="h-4 w-4 mr-2" />
+              <ArrowLeft aria-hidden="true" />
               Not me
             </Button>
             {!editing ? (
@@ -370,7 +334,8 @@ export default function AboutPage() {
               </Button>
             ) : (
               <Button
-                variant="ghost"
+                variant="outline"
+                disabled={submitting}
                 onClick={() => {
                   setEditing(false);
                   setDisplayName(profile.displayName);
@@ -383,28 +348,45 @@ export default function AboutPage() {
               </Button>
             )}
           </div>
-          {roleNote ? <p className="text-micro text-muted-foreground">{roleNote}</p> : null}
           <Button
-            size="lg"
+            className={setupMainButton}
             onClick={handleConfirm}
             disabled={submitting || (editing && !displayName.trim()) || roleNote !== null}
             title={roleNote ?? undefined}
           >
             {submitting ? (
-              <span className="flex items-center gap-2">
-                <span className="h-4 w-4 animate-spin rounded-full border-2 border-primary-foreground/40 border-t-primary-foreground" />
+              <>
+                <SetupSpinner />
                 Setting up…
-              </span>
+              </>
             ) : (
-              <span className="flex items-center gap-2">
+              <>
                 Yes, that&apos;s me
-                <ArrowRight className="h-4 w-4" />
-              </span>
+                <ArrowRight aria-hidden="true" />
+              </>
             )}
           </Button>
-        </CardFooter>
-      </Card>
+        </div>
+      </SetupCard>
     </div>
+  );
+}
+
+function Field({ id, label, children }: { id: string; label: string; children: React.ReactNode }) {
+  return (
+    <div className="space-y-1.5">
+      <Label htmlFor={id} className="text-[13px] font-semibold">{label}</Label>
+      {children}
+    </div>
+  );
+}
+
+function Fact({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <>
+      <dt className="text-[13px] text-muted-foreground sm:pt-px">{label}</dt>
+      <dd className="mb-2.5 min-w-0 wrap-break-word sm:mb-0">{children}</dd>
+    </>
   );
 }
 
@@ -432,10 +414,10 @@ function Avatar({ avatarUrl, initials }: { avatarUrl?: string; initials: string 
   if (avatarUrl) {
     return (
       // eslint-disable-next-line @next/next/no-img-element
-      <img width={56} height={56} loading="lazy"
+      <img width={52} height={52} loading="lazy"
         src={avatarUrl}
         alt=""
-        className="h-14 w-14 rounded-full object-cover ring-1 ring-border"
+        className="size-[52px] shrink-0 rounded-full object-cover ring-1 ring-border"
         onError={(e) => {
           // Hide on broken; the AI sometimes hallucinates avatar URLs.
           (e.currentTarget as HTMLImageElement).style.display = "none";
@@ -444,7 +426,7 @@ function Avatar({ avatarUrl, initials }: { avatarUrl?: string; initials: string 
     );
   }
   return (
-    <div className="flex h-14 w-14 items-center justify-center rounded-full bg-primary/10 text-lg font-semibold text-primary ring-1 ring-border">
+    <div className="flex size-[52px] shrink-0 items-center justify-center rounded-full bg-brand-soft text-[17px] font-semibold text-brand-ink">
       {initials}
     </div>
   );

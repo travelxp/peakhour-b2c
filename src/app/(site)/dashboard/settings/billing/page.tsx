@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { api, ApiError } from "@/lib/api";
@@ -25,14 +26,20 @@ import { FALLBACK_COUNTRY_RULES, normalizeTaxNumber, ruleFor, useGeneralRules } 
 import { intervalSuffix, periodTotals } from "@/lib/billing-terms";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { SubscriptionCard } from "./_components/subscription-card";
+import { DiscountEndingCards } from "./_components/discount-ending-card";
 import { PaymentMethodCard } from "./_components/payment-method-card";
 import { InvoiceDetailsCard, checkInvoiceDetails, detailsOf, type InvoiceDetailsValues } from "./_components/invoice-details-card";
 import { InvoicesCard } from "./_components/invoices-card";
 import { KeyedByBusiness } from "@/components/dashboard/keyed-by-business";
+import { PRICE_CHANGE_KEY, usePriceChange } from "@/hooks/use-price-change";
+import { chunkOrNothing } from "@/lib/lazy-chunk";
+import { approvalReturnedByRedirect } from "@/lib/price-approval-return";
 
 const DATE: Intl.DateTimeFormatOptions = { day: "numeric", month: "short", year: "numeric" };
 const TITLE = "Billing";
 const DESCRIPTION = "Your subscription, how you pay, and your invoices.";
+
+const PriceChangeNotice = dynamic(chunkOrNothing(() => import("@/components/billing/price-change-notice").then((m) => m.PriceChangeNotice)), { ssr: false });
 
 /**
  * Settings > Billing (template T5, as drawn in the Console prototype): Subscription, Payment method, Invoice details and Invoices, then Save and Cancel subscription.
@@ -62,6 +69,7 @@ function BillingPageBody() {
   const orgQ = useDashboardOrg();
   const profileQ = useBillingProfile();
   const invoicesQ = useInvoices();
+  const priceQ = usePriceChange();
   const rulesQ = useGeneralRules();
   const saveProfile = useSaveBillingProfile();
   const cancel = useCancelSubscription();
@@ -73,7 +81,7 @@ function BillingPageBody() {
 
   // Every billing read moves together: a new purchase against a stale total is worse than showing neither.
   const refreshBilling = useCallback(() => {
-    for (const key of ["/v1/dashboard/org", SUBSCRIPTION_CARD_KEY, BILLING_SUMMARY_KEY, BILLING_ORDERS_KEY, INVOICES_KEY, BILLING_PROFILE_KEY, PAYMENT_METHOD_KEY]) {
+    for (const key of ["/v1/dashboard/org", SUBSCRIPTION_CARD_KEY, BILLING_SUMMARY_KEY, BILLING_ORDERS_KEY, INVOICES_KEY, BILLING_PROFILE_KEY, PAYMENT_METHOD_KEY, PRICE_CHANGE_KEY]) {
       void queryClient.invalidateQueries({ queryKey: [key] });
     }
   }, [queryClient]);
@@ -114,12 +122,14 @@ function BillingPageBody() {
       });
       return;
     }
+    // ★A PRICE APPROVAL IS NOT "your subscription is now active": the notice says it is waiting until the api says approved
+    const approval = approvalReturnedByRedirect();
     void (async () => {
       try {
         if (sessionId) {
           const res = await api.post<{ activated: boolean; tier?: string }>("/v1/billing/confirm", { sessionId });
-          toast.success(res?.activated ? "Payment confirmed. Your subscription is now active." : "Payment received. Activating your subscription…", res?.activated ? undefined : { description: "This can take a few seconds to reflect." });
-        } else {
+          if (!approval) toast.success(res?.activated ? "Payment confirmed. Your subscription is now active." : "Payment received. Activating your subscription…", res?.activated ? undefined : { description: "This can take a few seconds to reflect." });
+        } else if (!approval) {
           toast.success("Payment received. Activating your subscription…");
         }
       } catch {
@@ -222,10 +232,22 @@ function BillingPageBody() {
   const cancelEnd = cancelAddOn ? cancelAddOn.endsAt : card?.plan.renewsAt ?? null;
   const cancelNote = canCancelHere && !card!.canCancel ? "Only the owner can cancel the subscription." : null;
 
+  const change = priceQ.data ?? null;
+  // the page's own cancel, offered beside a change that cancelling avoids: only for the line it cancels, and only to who may
+  const cancelOffer = change && canCancelHere && card.canCancel && card.cancelProductKey
+    ? { productKey: card.cancelProductKey, label: cancelAddOn ? `Cancel ${cancelAddOn.name}` : "Cancel subscription", open: () => setConfirming(true) }
+    : undefined;
+
   return (
     <PageShell width="narrow">
       {header}
       <div className="grid gap-4 sm:gap-6">
+        {/* ★A FAILED READ IS SAID, never "nothing is changing" */}
+        {change ? (
+          <PriceChangeNotice key={change.id} change={change} cancel={cancelOffer} onChanged={() => void priceQ.refetch()} />
+        ) : priceQ.isError ? (
+          <ErrorState what="changes to your price" onRetry={() => void priceQ.refetch()} />
+        ) : null}
         {readFailed ? (
           <ErrorState
             what={summaryQ.isError && !summaryQ.data ? "your billing summary" : "your orders"}
@@ -237,7 +259,8 @@ function BillingPageBody() {
         ) : null}
         {card ? (
           <>
-            <SubscriptionCard card={card} summary={summaryQ.data} selfServeExtensionUsed={!orgQ.data || orgQ.data.subscription?.selfServeExtensionUsed === true /* ★UNKNOWN UNTIL THE ORG READ LOADS: the button stays hidden rather than offering an extension that may already be used */} onChange={() => setUpgradeOpen(true)} onChanged={refreshBilling} />
+            <DiscountEndingCards summary={summaryQ.data} />
+            <SubscriptionCard approved={change?.state === "approved" ? change : undefined} card={card} summary={summaryQ.data} selfServeExtensionUsed={!orgQ.data || orgQ.data.subscription?.selfServeExtensionUsed === true /* ★UNKNOWN UNTIL THE ORG READ LOADS: the button stays hidden rather than offering an extension that may already be used */} onChange={() => setUpgradeOpen(true)} onChanged={refreshBilling} />
             <PaymentMethodCard fallbackGateway={summaryQ.data?.paymentMethod?.gateway ?? null} fallbackStatus={summaryQ.data?.paymentMethod?.status ?? null} shopify={card.billedBy === "shopify"} />
           </>
         ) : cardQ.isError ? (

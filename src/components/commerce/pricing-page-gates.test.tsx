@@ -29,7 +29,7 @@ vi.mock("@/providers/active-store-provider", () => ({ useActiveStore: () => ({ s
 vi.mock("@/components/commerce/commerce-states", () => ({ CommerceGate: ({ children }: { children: React.ReactNode }) => children, ConnectStore: () => null, isNoStore: () => false }));
 vi.mock("next/link", () => ({ default: ({ href, children }: { href: string; children: React.ReactNode }) => <a href={href}>{children}</a> }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/p", useRouter: () => ({ replace: () => {}, push: () => {} }), useSearchParams: () => new URLSearchParams("") }));
-vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }));
+vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() } }));
 
 const { Suggested, TestsTable, Promotions } = await import("./pricing-page");
 const { toast } = await import("sonner");
@@ -120,6 +120,16 @@ describe("Stop test (api: owner or admin)", () => {
   it("an admin can open the confirm", () => {
     show(<TestsTable chains={[chain] as never} kind="running" />);
     expect(btn("Stop test")!.disabled).toBe(false);
+  });
+  it.each([
+    ["PRICES_KEPT", "warning", "Test stopped"],
+    ["STOP_FAILED", "error", "Couldn't stop the test"],
+  ] as const)("a %s answer is told as it is", (code, kind, title) => {
+    h.stop.mutate = vi.fn((_id, opts: { onError: (e: unknown) => void }) => opts.onError(Object.assign(new Error("The api's sentence."), { code })));
+    show(<TestsTable chains={[chain] as never} kind="running" />);
+    act(() => btn("Stop test")!.click());
+    act(() => [...document.querySelectorAll("button")].filter((b) => b.textContent === "Stop test").pop()!.click());
+    expect(toast[kind]).toHaveBeenCalledWith(title, { description: kind === "warning" ? "The api's sentence." : expect.any(String) });
   });
 });
 

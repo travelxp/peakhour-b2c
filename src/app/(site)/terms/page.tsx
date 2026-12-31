@@ -9,7 +9,7 @@ export default function TermsPage() {
   return (
     <LegalPage
       title="Terms of Service"
-      lastUpdated={SITE.legalLastUpdated}>
+      lastUpdated={SITE.termsLastUpdated}>
           <section>
             <h2 className="text-lg font-semibold text-foreground">1. Agreement to Terms</h2>
             <p className="mt-2">
@@ -105,8 +105,8 @@ export default function TermsPage() {
           <section>
             <h2 className="text-lg font-semibold text-foreground">5. AI-Generated Content</h2>
             <p className="mt-2">
-              The Service uses artificial intelligence — including our proprietary AI/ML
-              models and third-party AI providers — to generate ad creatives,
+              The Service uses artificial intelligence from third-party AI providers
+              to generate ad creatives,
               recommendations, and other outputs. You acknowledge that:
             </p>
             <ul className="mt-2 list-disc space-y-1 pl-6">
@@ -192,8 +192,8 @@ export default function TermsPage() {
             <h2 className="text-lg font-semibold text-foreground">8. Fees and Payment</h2>
             <ul className="mt-2 list-disc space-y-1 pl-6">
               <li>
-                Service fees are as described on our pricing page. We reserve the right to
-                change pricing with 30 days&apos; notice.
+                Service fees are as described on our pricing page. Section 8.4 says how they
+                can change.
               </li>
               <li>
                 Payments are processed by third-party payment providers, which vary by the
@@ -223,77 +223,57 @@ export default function TermsPage() {
               </li>
             </ul>
 
-            <h3 className="mt-4 font-medium text-foreground">8.1 Plan Tiers</h3>
+            <h3 className="mt-4 font-medium text-foreground">8.1 Plans</h3>
             <p className="mt-2">
-              We offer three plan tiers that differ in pricing, data contribution, and AI
-              model access:
-            </p>
-            <ul className="mt-2 list-disc space-y-1 pl-6">
-              <li>
-                <strong>Community</strong> plans are offered at reduced pricing. By
-                selecting a Community plan, you agree to contribute anonymized,
-                de-identified usage data to improve the shared platform model, as
-                described in our Privacy Policy (Section 4). Data contribution is a
-                condition of Community plan pricing and cannot be disabled while on a
-                Community plan. You receive access to the shared platform model.
-              </li>
-              <li>
-                <strong>Professional</strong> plans are offered at standard pricing and
-                do not include any data contribution. Your anonymized usage patterns are
-                excluded from all aggregate training data. You receive access to the
-                shared platform model without contributing to it.
-              </li>
-              <li>
-                <strong>Enterprise</strong> plans are offered at premium pricing and
-                include a dedicated private AI model trained exclusively on your
-                organization&apos;s data. Your data does not contribute to the shared
-                platform model. The private model is isolated to your organization and
-                learns your specific industry patterns, audience behaviors, and campaign
-                performance over time.
-              </li>
-            </ul>
-            <p className="mt-2">
-              All plan tiers provide the same core platform features. The pricing
-              differences reflect: (a) the value that aggregated data contribution
-              provides (Community discount), and (b) the dedicated infrastructure and
-              compute resources required for private models (Enterprise premium), in
-              compliance with applicable privacy regulations.
+              Plans, features and prices are shown on our pricing page or at the point of
+              purchase. We do not use your data to train AI models on any plan, including
+              free trials. See our Privacy Policy (Section 4).
             </p>
             <h3 className="mt-4 font-medium text-foreground">8.2 Free Trial</h3>
             <ul className="mt-2 list-disc space-y-1 pl-6">
-              <li>
-                We may offer a free trial with limited usage. Free trial accounts require
-                data contribution as a condition of the trial — by activating a trial,
-                you agree to contribute anonymized, de-identified usage data to the shared
-                platform model, as described in our Privacy Policy (Section 4.2).
-              </li>
               <li>
                 Free trials are subject to usage limits (e.g., number of creatives,
                 campaigns, or content items) as described on our pricing page. These
                 limits may be changed at our discretion.
               </li>
               <li>
-                At the end of your trial period, you may choose any paid plan tier
-                (Community, Professional, or Enterprise). If you do not select a paid
-                plan, your account will be suspended until a plan is chosen. Your data
-                will be retained for 30 days after trial expiration.
+                At the end of your trial period, you may choose any paid plan. If you do
+                not select a paid plan, your account will be suspended until a plan is
+                chosen. Your data will be retained for at least 30 days after trial expiration.
               </li>
             </ul>
 
             <h3 className="mt-4 font-medium text-foreground">8.3 Plan Changes</h3>
             <ul className="mt-2 list-disc space-y-1 pl-6">
               <li>
-                You may change your plan tier at any time. Changes take effect at the
-                start of your next billing cycle. If you switch from Community or a free
-                trial to Professional or Enterprise, data contribution ceases at the plan
-                change date; previously contributed anonymized data remains part of the
-                aggregate dataset as it cannot be individually identified or extracted.
+                You may change your plan at any time. Some changes take effect at once and
+                others at the start of your next billing cycle. Something you add during a
+                cycle may be charged at once, in proportion to the time left in it.
+              </li>
+            </ul>
+
+            {/* Owner decision 2026-12-30: what was promised on the day of purchase holds until a renewal at least 30 days after the notice. */}
+            <h3 className="mt-4 font-medium text-foreground">8.4 Renewal and Changes to Your Plan</h3>
+            <ul className="mt-2 list-disc space-y-1 pl-6">
+              <li>
+                Paid plans renew automatically at the end of each billing period until you
+                cancel. You can cancel at any time before a renewal. Your plan then stays
+                active until the end of the period you have paid for, and you are not charged
+                again.
               </li>
               <li>
-                If you downgrade from Enterprise, your private model is decommissioned
-                at the end of your current billing cycle. Data used to train your private
-                model is deleted within 30 days of decommissioning.
+                If we raise the price of your plan, reduce its monthly Peaks or remove a
+                feature from it, we will tell you by email or in the Service at least 30 days
+                before. The change starts on your first renewal after those 30 days, never
+                during a period you have already paid for.
               </li>
+              <li>
+                If you do not agree with a change, you can cancel before that renewal. If you
+                do not cancel, your plan renews with the change. Where your payment provider
+                needs your approval for a higher price, the higher price is not charged until
+                you approve it.
+              </li>
+              <li>We may increase your monthly Peaks or add features at any time.</li>
             </ul>
           </section>
 

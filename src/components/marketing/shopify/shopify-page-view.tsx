@@ -17,6 +17,7 @@ import { CHANNELS, suiteModuleSlugs } from "@/lib/pricing-catalog";
 import {
   findBundleTier,
   formatMonthly,
+  endingLine,
   formatOfferMonthly,
   formatPeaks,
   hasMonthlyOffer,
@@ -110,11 +111,12 @@ export function ShopifyPageView({
     signup,
   });
   const peaks = typeof suite?.peaksIncluded === "number" ? formatPeaks(suite.peaksIncluded) : null;
+  const suiteEnds = suite ? endingLine(suite.pricing, "monthly") : null;
   // The cost answer is the catalog's: price (campaign price when one is live), yearly price and Peaks allowance.
   const cost = suite
     ? `${suite.name} is ${hasMonthlyOffer(suite.pricing) ? formatOfferMonthly(suite.pricing) : formatMonthly(suite.pricing)} a month${
         yearlyPrice(suite.pricing) ? `, or ${yearlyPrice(suite.pricing)?.price} a year` : ""
-      }${peaks ? `, with ${peaks} Peaks a month` : ""}.`
+      }${peaks ? `, with ${peaks} Peaks a month` : ""}.${suiteEnds ? ` The monthly price holds ${suiteEnds.replace(/^For/, "for").replace(/\.$/, "")}.` : ""}`
     : null;
   const faqs = shopifyFaq({ trialDays, peaksIncluded: peaks, cost, comingSoon });
   const jsonLd = shopifyJsonLd({
@@ -173,7 +175,7 @@ export function ShopifyPageView({
               </div>
               <div className="bd2">
                 <div className="pimg">
-                  <Cimg src="shirt.jpg" alt="Ivory satin shirt" w={300} h={375} eager />
+                  <Cimg src="shirt.jpg" alt="Ivory satin shirt" w={530} h={662} eager />
                 </div>
                 <div>
                   <b className="pn">Ivory satin shirt</b>
@@ -192,7 +194,7 @@ export function ShopifyPageView({
                     ].map(([img, label], i) => (
                       <div key={i}>
                         <div className="pimg">
-                          <Cimg src={img} w={80} h={80} />
+                          <Cimg src={img} w={130} h={130} />
                         </div>
                         <small>{label}</small>
                       </div>

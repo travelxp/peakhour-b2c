@@ -758,6 +758,90 @@
   }
 }
 
+/* Studio, while pictures are made: "First light" (owner, 2026-12-29). One dawn per picture; `data-light` is the picture's real state, so the
+   sun rises only when it is there. Under prefers-reduced-motion the scene is still, and the words under each box say what is happening. */
+.first-light {
+  position: relative;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: 0.75rem;
+  background: #2b1c10;
+}
+.first-light[data-shape="portrait"] { aspect-ratio: 4 / 5; }
+.first-light-sky-top { stop-color: #2b1c10; }
+.first-light-sky-mid { stop-color: #6b3d14; }
+.first-light-sky-low { stop-color: #d97a06; }
+.first-light-glow-in { stop-color: #ffc94f; stop-opacity: 0.9; }
+.first-light-glow-out { stop-color: #ffc94f; stop-opacity: 0; }
+.first-light-sun-in { stop-color: #fff0c2; }
+.first-light-sun-out { stop-color: #f0a821; }
+.first-light-ridge { fill: #4a2a10; }
+.first-light-ground { fill: #23160b; }
+.first-light > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.first-light-picture {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+  clip-path: circle(0% at 50% 34%);
+}
+@keyframes first-light-breathe {
+  0%, 100% { transform: translateY(70px); }
+  50% { transform: translateY(52px); }
+}
+@keyframes first-light-glow {
+  0%, 100% { opacity: 0.45; transform: scale(0.9); }
+  50% { opacity: 0.95; transform: scale(1.12); }
+}
+@keyframes first-light-arc {
+  0%, 20% { opacity: 0; }
+  42% { opacity: 0.85; }
+  80%, 100% { opacity: 0; }
+}
+@keyframes first-light-edge {
+  from { stroke-dashoffset: 22; }
+  to { stroke-dashoffset: -100; }
+}
+.first-light-sun { transform: translateY(64px); animation: first-light-breathe 4.8s ease-in-out var(--first-light-delay, 0s) infinite; }
+.first-light-glow { transform-origin: 100px 132px; animation: first-light-glow 4.8s ease-in-out var(--first-light-delay, 0s) infinite; }
+.first-light-arc {
+  fill: none;
+  stroke: #ffd27a;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  opacity: 0;
+  animation: first-light-arc 4.8s ease-out var(--first-light-delay, 0s) infinite;
+}
+.first-light-arc + .first-light-arc { animation-delay: calc(var(--first-light-delay, 0s) + 0.45s); }
+.first-light-arc + .first-light-arc + .first-light-arc { animation-delay: calc(var(--first-light-delay, 0s) + 0.9s); }
+.first-light-edge {
+  fill: none;
+  stroke: #ffc94f;
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 22 100;
+  animation: first-light-edge 4.8s linear var(--first-light-delay, 0s) infinite;
+}
+.first-light[data-light="ready"] .first-light-sun { animation: none; transform: none; transition: transform 0.9s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.first-light[data-light="ready"] .first-light-picture {
+  opacity: 1;
+  clip-path: circle(110% at 50% 34%);
+  transition: opacity 0.2s 0.75s, clip-path 0.9s 0.75s cubic-bezier(0.3, 0.7, 0.2, 1);
+}
+.first-light[data-light="failed"] .first-light-sun { animation: none; transform: translateY(130px); transition: transform 0.8s ease-in; }
+.first-light[data-light="failed"] > svg { filter: grayscale(0.85) brightness(0.75); transition: filter 0.8s; }
+.first-light[data-light="failed"] .first-light-glow,
+.first-light:is([data-light="ready"], [data-light="failed"]) :is(.first-light-arc, .first-light-edge) { animation: none; opacity: 0; }
+@media (prefers-reduced-motion: reduce) {
+  .first-light :is(.first-light-sun, .first-light-glow, .first-light-arc, .first-light-edge) { animation: none; }
+  .first-light[data-light] :is(.first-light-sun, .first-light-picture) { transition: none; }
+  .first-light[data-light="making"] .first-light-arc { opacity: 0.4; }
+  .first-light[data-light="making"] .first-light-edge { stroke-dasharray: none; opacity: 0.6; }
+}
+
 /* Drive: the soft shimmer over a tile Peakhour is still naming (Studying your image, Watching your video, Reading your document). Two
    passes, one pale and one warm, as on the Main board. Under prefers-reduced-motion nothing moves: the tile keeps a faint, still wash
    and its words say what is happening. */

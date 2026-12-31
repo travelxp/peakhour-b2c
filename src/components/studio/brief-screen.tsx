@@ -1,5 +1,7 @@
 "use client";
 
+import { canMakePictures } from "@/lib/studio-flow";
+import { ceilToFive } from "@/lib/studio-shortlist";
 import Link from "next/link";
 import { planEditorHref, validPlanId } from "@/lib/plan-link";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -14,7 +16,7 @@ import { usePeaksLeft } from "@/components/studio/studio-quote";
 import { BRAND_KIT_QUERY_KEY, getBrandKit } from "@/lib/api/brand-kit";
 import { ApiError } from "@/lib/api";
 import type { PlanIdea, PostFormat, PostIdea } from "@/lib/api/creative";
-import { studioApi } from "@/lib/api/creative-studio";
+import { PREVIEW_COUNTS } from "@/lib/api/creative-studio";
 import type { BriefBody, BriefPatch, BriefUse, BriefWarning, PressQuote, PreviewCount } from "@/lib/api/creative-studio";
 import {
   useCreateBrief,
@@ -50,6 +52,7 @@ import {
   studioRefusal,
   type StudioRefusal,
 } from "@/lib/studio-flow";
+import { alreadyBought, briefFromPlan, type HandOff } from "@/lib/studio-easy";
 
 const B = STUDIO_COPY.brief;
 
@@ -106,6 +109,7 @@ export function BriefScreen({
   onActionDone,
   onProductsChange,
   startReference = null,
+  startPlan = null,
 }: {
   embeddedIdeaId?: string;
   planIdea?: PlanIdea;
@@ -125,6 +129,8 @@ export function BriefScreen({
   onProductsChange?: (ids: string[]) => void;
   /** A Drive photo the blank plan starts with as its reference (Drive's "Make variations"). Only Make's "Start from scratch" takes it. */
   startReference?: { mediaId: string; name?: string } | null;
+  /** The plan of the simple Make page, for the blank plan opened from its "Advanced". Its draft, while nothing is made from it, is the one this plan saves to. */
+  startPlan?: HandOff | null;
 } = {}) {
   const router = useRouter();
   const pathname = usePathname();
@@ -165,7 +171,7 @@ export function BriefScreen({
   const [filledIn, setFilledIn] = useState<{ line: string; scene: string } | null>(null);
   /** The price a first press was made at, kept until the saved plan has its own: a press that got no answer is tried again at the price that was shown. */
   const [pressedAt, setPressedAt] = useState<{ quote: PressQuote; snapshot: string } | null>(null);
-  const [creativeId, setCreativeId] = useState<string | null>(savedId);
+  const [creativeId, setCreativeId] = useState<string | null>(savedId ?? (free ? (startPlan?.creativeId ?? null) : null));
   const [synced, setSynced] = useState<string | null>(null);
   /** A saved plan was just read into the form: what the api holds is that form, so it is adopted as saved before anything is sent. */
   const [hydrated, setHydrated] = useState(false);
@@ -276,6 +282,22 @@ export function BriefScreen({
       setInitialised(true);
       return;
     }
+    if (free && startPlan) {
+      const b = briefFromPlan(startPlan.plan);
+      setForm({
+        ...emptyForm(),
+        productIds: b.productIds,
+        titles: Object.fromEntries(startPlan.plan.products.flatMap((p) => (p.title ? [[p.id, p.title]] : []))),
+        // The photo chosen (or found) there is the photo used here.
+        photos: Object.fromEntries(startPlan.plan.products.flatMap((p) => (p.mediaId ? [[p.id, { mediaId: p.mediaId, ...(p.photoUrl ? { url: p.photoUrl } : {}) }]] : []))),
+        line: b.line,
+        scene: b.scene ?? "",
+        language: b.language,
+        format: b.format,
+      });
+      setInitialised(true);
+      return;
+    }
     setForm({
       ...emptyForm(kindParam === "words" ? "words" : "image"),
       productIds: (productsParam ?? "").split(",").filter(Boolean).slice(0, 3),
@@ -348,7 +370,11 @@ export function BriefScreen({
   const body: BriefBody = {
     kind: form.kind,
     ...(planId ? { planId } : {}),
-    ...(planIdea ? { ideaId: planIdea.id, ideaKind: PLAN_IDEA_KIND } : idea ? { ideaId: idea.id, ideaKind: idea.kind } : {}),
+    ...(planIdea
+      ? { ideaId: planIdea.id, ideaKind: PLAN_IDEA_KIND }
+      : idea
+        ? { ideaId: idea.id, ideaKind: idea.kind }
+        : {}),
     productIds: form.productIds,
     line: form.line.trim(),
     // Picture only, and only when there is something: a create leaves an empty one off; a patch sends `""` to clear it (`scenePatch`).
@@ -397,10 +423,13 @@ export function BriefScreen({
   };
 
   // Words only follows the text writer's own switch, not the picture maker's.
-  const switchedOn = words ? availability.capabilities.textAds === "on" : availability.capabilities.previews === "on";
+  // ★A PICTURE WITH NO PRODUCT NEEDS NO CUT-OUT, so it has its own switch: it must not say "coming soon" because product previews are off
+  //  (owner report, 2026-12-28). With that switch off it still follows previews, which keeps the card that says what does work.
+  const picturesOn = canMakePictures(availability.capabilities, form.productIds.length === 0);
+  const switchedOn = words ? availability.capabilities.textAds === "on" : picturesOn;
   const previewsOn = availability.loading ? "unknown" : switchedOn && !releasedOff ? "on" : "coming_soon";
   // A plan with no product has no photos to look up, so it never waits for the Library.
-  const syncable = initialised && !unsavedIdea && !hydrated && !ideaGone && previewsOn === "on" && canMake && saysSomething && (words || form.productIds.length === 0 || photoLookupDone || !!creativeId);
+  const syncable = initialised && !unsavedIdea && !hydrated && !ideaGone && previewsOn === "on" && canMake && saysSomething && (words || photoLookupDone || form.productIds.every(hasPhoto) || !!creativeId);
   /** The form holds something the api has not seen (being saved, waiting for the timer, or a save that failed). */
   /** A save the api settled with a refusal (nothing to make from, or not released yet): the card or the bar says so; it is not "still saving". */
   const settled = failedSnapshot === snapshot && !saveFailed;
@@ -486,9 +515,22 @@ export function BriefScreen({
 
   const quoteOn = syncable && !!creativeId && synced === snapshot && !saving && !block;
   // The quote is of the plan as saved: its key carries the saved snapshot, so a price asked of one content is never shown for another.
-  const savedQuote = usePressQuote(creativeId ?? undefined, "previews", words ? undefined : form.count, quoteOn, synced ?? undefined);
+  // ★A picture press's quote takes its count from the request, never from the saved plan, so the key is the saved plan WITHOUT the count:
+  //  switching 2 / 4 / 6 reads the price already held, and the chosen tab and the button are the same cache entry.
+  const quoteVersion = synced === null ? undefined : words ? synced : JSON.stringify({ ...JSON.parse(synced), count: undefined });
+  const savedQuote = usePressQuote(creativeId ?? undefined, "previews", words ? undefined : form.count, quoteOn, quoteVersion);
   const wholeCapOff = availability.capabilities.wholePicture !== "on";
-  const unsavedQuote = useUnsavedPreviewsQuote(form.count, unsavedIdea && initialised && previewsOn === "on" && !wholeCapOff && canMake && !block);
+  const unsavedQuoteOn = unsavedIdea && initialised && previewsOn === "on" && !wholeCapOff && canMake && !block;
+  const unsavedQuote = useUnsavedPreviewsQuote(form.count, unsavedQuoteOn);
+  // The price on each of the 2 / 4 / 6 tabs: the same two sources as the button's, one per count.
+  const tabOn = quoteOn && !unsavedIdea && !words;
+  const saved2 = usePressQuote(creativeId ?? undefined, "previews", 2, tabOn, quoteVersion);
+  const saved4 = usePressQuote(creativeId ?? undefined, "previews", 4, tabOn, quoteVersion);
+  const saved6 = usePressQuote(creativeId ?? undefined, "previews", 6, tabOn, quoteVersion);
+  const unsaved2 = useUnsavedPreviewsQuote(2, unsavedQuoteOn);
+  const unsaved4 = useUnsavedPreviewsQuote(4, unsavedQuoteOn);
+  const unsaved6 = useUnsavedPreviewsQuote(6, unsavedQuoteOn);
+  const tabQuotes: Partial<Record<PreviewCount, typeof savedQuote>> = unsavedIdea ? { 2: unsaved2, 4: unsaved4, 6: unsaved6 } : { 2: saved2, 4: saved4, 6: saved6 };
   const pressedAtGood = pressedAt?.snapshot === snapshot && pressedAt.quote.main.expiresAt - QUOTE_CLOCK_SKEW_MS > Date.now();
   const quote = unsavedIdea ? unsavedQuote : !savedQuote.quote && pressedAt && pressedAtGood ? { ...savedQuote, quote: pressedAt.quote } : savedQuote;
   // A refusal of a no-product press holds only while the plan has no product: adding one clears it.
@@ -554,6 +596,17 @@ export function BriefScreen({
     }
   };
 
+  // ★The simple page's suggestion is linked only once previews are bought: opening it here saves nothing about its idea.
+  // (`patch` is of the plan on screen, which is the one pressed: it is saved before there is a price to press.)
+  const linkIdea = async () => {
+    const from = free ? startPlan?.plan : undefined;
+    if (!from?.ideaId) return;
+    // ★Only while the plan is still that suggestion: another product, or words instead of a picture, is not the idea that was suggested.
+    const suggested = [...briefFromPlan(from).productIds].sort().join();
+    if (form.kind !== "image" || [...form.productIds].sort().join() !== suggested) return;
+    await patch.mutateAsync({ ideaId: from.ideaId, ...(from.ideaKind ? { ideaKind: from.ideaKind } : {}) }).catch(() => undefined);
+  };
+
   const onMake = async () => {
     setRefusal(undefined);
     // ★NEVER A PRESS WITHOUT A PRICE ON SCREEN: with no receipt the api would charge the live rate. "Try again" lands here too, so it asks for the price instead.
@@ -610,8 +663,8 @@ export function BriefScreen({
       // "more" and charge for it). When that can't be read either, nothing is pressed.
       if (pressLost.current === id) {
         try {
-          const now = (await studioApi.creative(id)).status;
-          if (now !== "brief" && now !== "previews_failed") {
+          if (await alreadyBought(id, { kind: "previews" })) {
+            await linkIdea();
             open(id);
             return;
           }
@@ -624,6 +677,7 @@ export function BriefScreen({
       }
       try {
         await press.mutateAsync({ id, kind: "previews", count: form.count, receipts: receiptsOf(shown) });
+        await linkIdea();
         open(id);
       } catch (e) {
         if (gotNoAnswer(e)) {
@@ -650,6 +704,21 @@ export function BriefScreen({
     }
   };
 
+  // The chosen count shows the button's own quote, so the two can never differ.
+  const countPrices: Partial<Record<PreviewCount, number>> = {};
+  if (!words) {
+    for (const k of PREVIEW_COUNTS) {
+      const q = k === form.count ? quote.quote : tabQuotes[k]?.quote;
+      if (q) countPrices[k] = ceilToFive(q.totalPeaks);
+    }
+    // a plan saved with 3 or 5 has its own tab too, outside 2 / 4 / 6
+    if (quote.quote) countPrices[form.count] = ceilToFive(quote.quote.totalPeaks);
+  }
+  const requoteAll = () => {
+    void quote.refetch();
+    for (const k of PREVIEW_COUNTS) if (k !== form.count) void tabQuotes[k]?.refetch();
+  };
+
   const unitPeaks = quote.quote?.main.perUnit?.peaksPerUnit;
   const instead = !words && refusal?.code === "CREDITS_EXHAUSTED" ? affordableUnits(refusal.left, unitPeaks, form.count, quote.quote?.cutout?.peaks ?? 0) : undefined;
   // What the balance covers, as the largest count the plan offers (2, 4 or 6): the button says the same number it sets.
@@ -671,9 +740,14 @@ export function BriefScreen({
   const festival = idea?.kind === "festival" && typeof idea.facts.festival === "string" ? idea.facts.festival : null;
   const firstTitle = form.productIds[0] ? titleOf(form.productIds[0]) : null;
 
-  const picked = (ids: string[], list: { id: string; title: string }[]) => {
+  const picked = (ids: string[], list: { id: string; title: string; photo?: { mediaId: string; url?: string } }[]) => {
     setWholeOff(null);
-    setForm((f) => ({ ...f, productIds: ids, titles: { ...f.titles, ...Object.fromEntries(list.map((p) => [p.id, p.title])) } }));
+    // a refusal was of the plan as it was: with other products the other switch may apply
+    setReleasedOff(false);
+    // ★The photo shown in the picker is the one the brief uses (a linked Library photo is not in the store's photo list). A product already on the plan keeps the photo it has.
+    const shown = Object.fromEntries(list.flatMap((p) => (p.photo ? [[p.id, { mediaId: p.photo.mediaId, url: p.photo.url }]] : [])));
+    const keeps = (f: Form, id: string) => f.productIds.includes(id) && !!(f.photos[id] ?? libraryPhoto.get(id)?.photo);
+    setForm((f) => ({ ...f, productIds: ids, photos: { ...f.photos, ...Object.fromEntries(Object.entries(shown).filter(([id]) => !keeps(f, id))) }, titles: { ...f.titles, ...Object.fromEntries(list.map((p) => [p.id, p.title])) } }));
   };
 
   const notFound = saved.error instanceof ApiError && saved.error.status === 404;
@@ -716,6 +790,7 @@ export function BriefScreen({
         language={form.language}
         format={form.format}
         count={form.count}
+        countPrices={countPrices}
         noAiPeople={form.noAiPeople ?? serverNoAi ?? availability.settings.noAiPeople}
         platform={form.platform}
         platforms={platforms}
@@ -727,7 +802,7 @@ export function BriefScreen({
           peaks: quote.quote?.totalPeaks,
           units: form.count,
           free: quote.quote ? quote.quote.totalPeaks === 0 : false,
-          onRetry: () => void quote.refetch(),
+          onRetry: requoteAll,
         }}
         left={left}
         canMake={canMake}
@@ -789,6 +864,7 @@ export function BriefScreen({
         onChangeProducts={() => setPickerOpen(true)}
         onRemoveProduct={(id) => {
           setWholeOff(null);
+          setReleasedOff(false);
           setForm((f) => ({ ...f, productIds: f.productIds.filter((x) => x !== id) }));
         }}
         addPhoto={(productId, title) => (

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderToStaticMarkup } from "@/components/peaks/static-markup-without-icons";
 
 vi.mock("next/link", () => ({
   default: ({ href, children, ...rest }: { href: string; children: React.ReactNode }) => (
@@ -9,7 +9,8 @@ vi.mock("next/link", () => ({
   ),
 }));
 
-const { MakeFinalBarView, MakeFinalSheetView } = await import("./make-final");
+const { MakeFinalBarView } = await import("./make-final");
+const { MakeFinalSheetView, mayPress } = await import("./make-final-sheet");
 const { ShortlistView, groupByCreative } = await import("./shortlist-screen");
 const { QuoteBlock } = await import("./studio-quote");
 
@@ -165,8 +166,31 @@ describe("the choose sheet (S9, S10)", () => {
     expect(sheet({ startedShort: 1 })).toContain("Your Peaks cover 1 of these. The rest were not started.");
   });
 
+  it("while pressing, no ad is faded and it never asks to choose one", () => {
+    const html = sheet({ pending: true, selected: new Set() });
+    expect(html).toContain("peer-disabled:opacity-100");
+    expect(html).not.toContain("Choose at least one preview.");
+  });
+
   it("while pressing, the confirm is off (one click, one charge)", () => {
     expect(sheet({ pending: true })).toMatch(/disabled=""[^>]*>Make final · 800 Peaks/);
+  });
+
+  it("Try again is there only while a press may go: with a price, the words' receipt, nothing on its way, not too many", () => {
+    const refusal = { code: "INTERNAL", tone: "error" as const, text: "Something went wrong.", action: "retry" as const };
+    const many = Array.from({ length: 25 }, (_, i) => item({ previewId: `p${i}` }));
+    // The refusal's own buttons (the price block may have a "Try again" of its own, which only asks for the price).
+    const note = (html: string) => html.slice(html.indexOf('data-slot="studio-refusal"'), html.indexOf(">Cancel<"));
+    expect(note(sheet({ refusal }))).toContain("Try again");
+    for (const over of [{ quote: { state: "loading" as const } }, { quote: { state: "unavailable" as const } }, { pending: true }, { wordsMissing: true }, { items: many, selected: new Set(many.map((i) => i.previewId)) }, { selected: new Set<string>() }]) {
+      expect(note(sheet({ refusal, ...over }))).not.toContain("Try again");
+    }
+  });
+
+  it("one rule says whether a press may go", () => {
+    const yes = { count: 2, state: "quote" as const, noPlan: false, pending: false, wordsMissing: false };
+    expect(mayPress(yes)).toBe(true);
+    for (const no of [{ count: 0 }, { count: 25 }, { state: "loading" as const }, { noPlan: true }, { pending: true }, { wordsMissing: true }]) expect(mayPress({ ...yes, ...no })).toBe(false);
   });
 
   it("switched off while the sheet was open: the designed card, no price, no error", () => {

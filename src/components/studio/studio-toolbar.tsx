@@ -11,8 +11,8 @@ import { useStudioAbilities } from "@/hooks/use-studio-flow";
  */
 export function StudioToolbar() {
   const { canMake } = useStudioAbilities();
-  // Make has its own "Running now" block, so the strip would say the same thing twice.
-  const onMake = usePathname() === "/dashboard/studio";
+  // The four-step page has its own "Running now" block, so the strip would say the same thing twice.
+  const onAdvanced = usePathname() === "/dashboard/studio/advanced";
   return (
     <>
       {canMake && (
@@ -20,7 +20,7 @@ export function StudioToolbar() {
           <StudioSettingsButton />
         </div>
       )}
-      {!onMake && <StudioStrip />}
+      {!onAdvanced && <StudioStrip />}
     </>
   );
 }

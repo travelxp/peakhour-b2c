@@ -28,6 +28,13 @@ describe("peaksByPillar", () => {
   });
 });
 
+describe("peaksByPillar and bonus lines", () => {
+  it("leaves bonus lines out: Peaks added or taken back by an offer are not use", () => {
+    const at = (credits: number, kind: ChargeLine["kind"]): ChargeLine => ({ id: kind + credits, at: day("05"), task: "Mystery", credits, kind, status: kind === "bonus" ? "added" : "charged" });
+    expect(peaksByPillar([at(30, "charge"), at(-500, "bonus")], [])).toEqual([{ pillar: "other", label: "Other", peaks: 30 }]);
+  });
+});
+
 describe("weeklyPeaks", () => {
   it("buckets days into weeks ending on the last day", () => {
     const days = Array.from({ length: 14 }, (_, i) => ({ date: `2026-12-${String(i + 1).padStart(2, "0")}`, peaks: 1 }));

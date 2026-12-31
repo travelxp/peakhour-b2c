@@ -1,5 +1,6 @@
 "use client";
 
+import { finalEndedOf, canMakePictures } from "@/lib/studio-flow";
 import { StudioSteps } from "@/components/studio/studio-steps";
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
@@ -33,10 +34,10 @@ import { TweakPanelView } from "@/components/studio/tweak-panel";
 import { MakeFinalSheet } from "@/components/studio/make-final";
 import { BriefSummary, CreativeList, CreativeMore, PreviewDetail, stepLabels } from "@/components/studio/creative-split";
 import { VersionHistorySheet } from "@/components/studio/version-history";
+import { useFinalPrice } from "@/hooks/use-final-price";
 import { useCancelJob } from "@/hooks/use-jobs";
 import {
   useCreative,
-  useFinalQuote,
   useHeart,
   usePress,
   usePressQuote,
@@ -45,10 +46,14 @@ import {
   useStudioPalette,
   useTweak,
 } from "@/hooks/use-studio-flow";
+import { useSayChange, type SayChangeApi } from "@/hooks/use-say-change";
 import { useStudioAvailability, useStudioPrefs } from "@/hooks/use-studio";
-import type { CreativeView, PreviewView, ShortlistItem, Swatch, TweakOp } from "@/lib/api/creative-studio";
+import type { CreativeView, PreviewView, ShortlistItem, TweakOp } from "@/lib/api/creative-studio";
 import { ideasFeedStatus, STUDIO_ROUTES } from "@/lib/studio";
 import { STUDIO_COPY } from "@/lib/studio-copy";
+import { stoppedLine } from "@/lib/studio-strip";
+import { sayExamples, shownPart, type PartKey } from "@/lib/studio-parts";
+import { revealPart } from "@/components/studio/picture-parts";
 import { CREATIVE_PAGE_COPY } from "@/lib/studio-creative-copy";
 import {
   creativePhase,
@@ -77,6 +82,10 @@ function TweakContainer({
   canMake,
   hidePicture,
   onHistory,
+  part,
+  onPart,
+  say,
+  saving,
 }: {
   view: CreativeView;
   preview: PreviewView;
@@ -84,6 +93,11 @@ function TweakContainer({
   canMake: boolean;
   hidePicture?: boolean;
   onHistory: () => void;
+  part: PartKey;
+  onPart: (part: PartKey) => void;
+  say: SayChangeApi;
+  /** A heart or a skip is being saved: a change sent now would be refused as "changed by someone else". */
+  saving: boolean;
 }) {
   const creativeId = view.id;
   const tweak = useTweak(creativeId);
@@ -94,20 +108,26 @@ function TweakContainer({
   const availability = useStudioAvailability();
   const { proTools } = useStudioPrefs();
   const left = usePeaksLeft();
-  const [bgOpen, setBgOpen] = useState(false);
+  const { bgOpen, bgScene } = say.of(preview.id);
+  const setBgOpen = (open: boolean) => say.patch(preview.id, { bgOpen: open, bgScene: undefined });
   const [wordOpen, setWordOpen] = useState(false);
   const [bgOff, setBgOff] = useState(false);
   const [wordOff, setWordOff] = useState(false);
   const [bgRefusal, setBgRefusal] = useState<StudioRefusal | undefined>();
   const [wordRefusal, setWordRefusal] = useState<StudioRefusal | undefined>();
   const [error, setError] = useState<StudioRefusal | undefined>();
-  const [colour, setColour] = useState<string | undefined>();
   const [announcement, setAnnouncement] = useState("");
   const bgQuote = usePressQuote(creativeId, "new_background", 1, bgOpen);
   const wordQuote = usePressQuote(creativeId, "wording", undefined, wordOpen);
 
+  const mine = say.of(preview.id);
+  const sayOn = availability.capabilities.typedChange === "on" && !say.off;
+  const sayQuote = usePressQuote(creativeId, "typed_change", undefined, sayOn && canMake);
+  const busy = tweak.isPending || mine.pending || saving;
+
   const run = (op: TweakOp) => {
     setError(undefined);
+    say.patch(preview.id, { refusal: undefined });
     tweak.mutate(
       { previewId: preview.id, baseVersion: preview.layoutVersion, op },
       {
@@ -117,27 +137,6 @@ function TweakContainer({
     );
   };
 
-  // A colour is applied to the headline and to the button plate: two changes, the second on the version the first made.
-  const onColour = async (s: Swatch) => {
-    setError(undefined);
-    let version = preview.layoutVersion;
-    try {
-      const first = await tweak.mutateAsync({ previewId: preview.id, baseVersion: version, op: { op: "colour.set", role: "headline", paletteKey: s.key } });
-      // The headline is changed: that is the colour the merchant sees chosen, whatever the button does.
-      setColour(s.key);
-      version = first.layoutVersion;
-    } catch (e) {
-      setError(studioRefusal(e));
-      return;
-    }
-    try {
-      await tweak.mutateAsync({ previewId: preview.id, baseVersion: version, op: { op: "colour.set", role: "plate", paletteKey: s.key } });
-    } catch (e) {
-      // A picture with no button plate has nothing more to colour: not an error. Anything else is said, and the headline stays changed.
-      if (!(e instanceof ApiError && e.code === "LAYER_MISSING")) setError(studioRefusal(e));
-    }
-  };
-
   const quoted = (kind: "new_background" | "wording") => {
     const isBg = kind === "new_background";
     const q = isBg ? bgQuote : wordQuote;
@@ -145,10 +144,11 @@ function TweakContainer({
     const setOpen = isBg ? setBgOpen : setWordOpen;
     const setRefusal = isBg ? setBgRefusal : setWordRefusal;
     const setOff = isBg ? setBgOff : setWordOff;
-    const switchedOn = isBg ? availability.capabilities.previews === "on" : availability.capabilities.wordOptions === "on";
+    const switchedOn = isBg ? canMakePictures(availability.capabilities, view.brief.productIds.length === 0) : availability.capabilities.wordOptions === "on";
     return {
       available: switchedOn && !(isBg ? bgOff : wordOff) && !q.notReleased,
       open,
+      ...(isBg && bgScene ? { asked: bgScene } : {}),
       onOpen: () => setOpen(true),
       onCancel: () => {
         setOpen(false);
@@ -157,18 +157,16 @@ function TweakContainer({
       onClearRefusal: () => setRefusal(undefined),
       onConfirm: () => {
         setRefusal(undefined);
-        press.mutate(
-          { id: creativeId, kind, previewId: preview.id, receipts: receiptsOf(q.quote) },
-          {
-            onSuccess: () => {
-              setOpen(false);
-              toast.success(STUDIO_COPY.tweak.started);
-            },
-            onError: (e) => {
-              const r = studioRefusal(e, isBg ? "Another background" : "New wording");
-              if (r.tone === "not_released") setOff(true);
-              else setRefusal(r);
-            },
+        // ★Awaited, not a `mutate` callback: that one is dropped when another preview is opened first, and the paid step would still be open, ready to be paid again.
+        press.mutateAsync({ id: creativeId, kind, previewId: preview.id, ...(isBg && bgScene ? { scene: bgScene } : {}), receipts: receiptsOf(q.quote) }).then(
+          () => {
+            setOpen(false);
+            toast.success(STUDIO_COPY.tweak.started);
+          },
+          (e: unknown) => {
+            const r = studioRefusal(e, isBg ? "Another background" : "New wording");
+            if (r.tone === "not_released") setOff(true);
+            else setRefusal(r);
           },
         );
       },
@@ -178,7 +176,7 @@ function TweakContainer({
         onRetry: () => void q.refetch(),
       },
       left,
-      pending: press.isPending,
+      pending: press.isPending || mine.pending,
       refusal: isBg ? bgRefusal : wordRefusal,
     };
   };
@@ -190,16 +188,37 @@ function TweakContainer({
       palette={palette}
       products={view.brief.productIds.map((id) => ({ id, title: view.previews.find((p) => p.productId === id)?.productTitle ?? "Product" }))}
       canMake={canMake}
-      pending={tweak.isPending}
+      pending={busy}
+      say={
+        availability.loading
+          ? undefined
+          : {
+              available: sayOn && !sayQuote.notReleased,
+              quote: { state: sayQuote.quote ? "quote" : sayQuote.unavailable ? "unavailable" : "loading", peaks: sayQuote.quote?.totalPeaks, onRetry: () => void sayQuote.refetch() },
+              examples: sayExamples(preview, palette, canMakePictures(availability.capabilities, view.brief.productIds.length === 0) && !bgOff),
+              disabled: !canMake || busy,
+              pending: mine.pending,
+              text: mine.text,
+              onText: (text) => say.patch(preview.id, { text }),
+              onSay: (text) => {
+                setError(undefined);
+                setAnnouncement("");
+                void say.say(preview, text, receiptsOf(sayQuote.quote));
+              },
+              refusal: mine.refusal,
+              onClearRefusal: () => say.patch(preview.id, { refusal: undefined }),
+              answer: mine.answer?.layoutVersion === preview.layoutVersion ? mine.answer : undefined,
+            }
+      }
       error={error}
-      chosenColour={colour}
+      part={part}
+      onPart={onPart}
       proTools={proTools}
       hidePicture={hidePicture}
       onHistory={onHistory}
       background={quoted("new_background")}
       wording={quoted("wording")}
       onOp={run}
-      onColour={(s) => void onColour(s)}
       announcement={announcement}
     />
   );
@@ -239,10 +258,13 @@ export function CreativeWorkspace({ id }: { id: string }) {
   const heart = useHeart(id);
   const skip = useSkip(id);
   const press = usePress();
+  const say = useSayChange(id);
   const cancel = useCancelJob();
   const [announcement, setAnnouncement] = useState("");
   const [viewerId, setViewerId] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [part, setPart] = useState<PartKey | null>(null);
+  const [pickTick, setPickTick] = useState(0);
   const [changeNote, setChangeNote] = useState<string | null>(null);
   const [focusTick, setFocusTick] = useState(0);
   const [finalOpen, setFinalOpen] = useState(false);
@@ -279,8 +301,13 @@ export function CreativeWorkspace({ id }: { id: string }) {
     if (focusTick === 0) return;
     const el = document.getElementById("studio-change-preview");
     el?.scrollIntoView({ block: "start", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
-    el?.querySelector<HTMLElement>("summary")?.focus();
+    el?.querySelector<HTMLElement>("summary, a")?.focus();
   }, [focusTick]);
+
+  // After the picked part has rendered: its controls are what is measured, not the part that was there before.
+  useEffect(() => {
+    if (pickTick > 0) revealPart();
+  }, [pickTick]);
 
   // A plan with no previews yet belongs on the plan screen.
   useEffect(() => {
@@ -305,7 +332,15 @@ export function CreativeWorkspace({ id }: { id: string }) {
     setSelectedId(pid);
     setFocusTick((n) => n + 1);
   };
-  const finalQuote = useFinalQuote(1, !!selectedPreview && isActionable(selectedPreview) && canMake && availability.capabilities.final === "on" && !finalOff);
+  // A part picked on the picture: its controls are opened, and brought into view where the panel is below the picture.
+  const pickPart = (k: PartKey) => {
+    setPart(k);
+    setPickTick((n) => n + 1);
+  };
+  const finalQuote = useFinalPrice(
+    selectedPreview ? [{ creativeId: id, previewId: selectedPreview.id, ad: selectedPreview.ad ? { needsReset: selectedPreview.ad.needsReset, finalRefused: selectedPreview.ad.finalRefused } : null }] : [],
+    !!selectedPreview && isActionable(selectedPreview) && !finalEndedOf(selectedPreview, view?.finals) && canMake && availability.capabilities.final === "on" && !finalOff,
+  );
 
   if (status === "loading" || phase === "brief") {
     return <Skeleton aria-busy="true" aria-label={C.loading} className="h-80 rounded-lg" />;
@@ -402,7 +437,7 @@ export function CreativeWorkspace({ id }: { id: string }) {
     );
   };
   const finalItems: ShortlistItem[] = selected
-    ? [{ creativeId: id, previewId: selected.id, state: "shortlisted", headline: selected.headline ?? "", productTitle: selected.productTitle, thumbUrl: selected.thumbUrl, likedAt: null, lapsed: false, waitingLong: false }]
+    ? [{ creativeId: id, previewId: selected.id, state: "shortlisted", headline: selected.headline ?? "", productTitle: selected.productTitle, thumbUrl: selected.thumbUrl, likedAt: null, lapsed: false, waitingLong: false, ad: selected.ad ? { needsReset: selected.ad.needsReset, finalRefused: selected.ad.finalRefused } : null }]
     : [];
 
   return (
@@ -447,7 +482,7 @@ export function CreativeWorkspace({ id }: { id: string }) {
           done={progress.done}
           total={progress.total}
           stopping={cancel.isPending}
-          onStop={activeJob?.id && canMake ? () => cancel.mutate(activeJob.id!, { onSuccess: () => toast(C.stopped(progress.done)) }) : undefined}
+          onStop={activeJob?.id && canMake ? () => cancel.mutate(activeJob.id!, { onSuccess: (r) => toast(stoppedLine({ isBatch: false }, r?.stopCharges)) }) : undefined}
         />
       )}
 
@@ -483,7 +518,7 @@ export function CreativeWorkspace({ id }: { id: string }) {
           <CreativeList previews={shown} waiting={pendingTiles} total={Math.max(progress.total, shown.length)} finals={finals} earlier={view.earlier} selectedId={selected?.id ?? null} onSelect={setSelectedId} />
           <div className="min-w-0 space-y-4">
             {selected ? (
-              <>
+              <div className="grid items-start gap-4 xl:grid-cols-2">
                 <PreviewDetail
                   preview={selected}
                   number={selectedIndex + 1}
@@ -491,15 +526,26 @@ export function CreativeWorkspace({ id }: { id: string }) {
                   canMake={canMake}
                   final={finalOn}
                   finalQuote={{ state: finalQuote.quote ? "quote" : finalQuote.unavailable ? "unavailable" : "loading", peaks: finalQuote.quote?.peaks, free: finalQuote.quote?.free }}
-                  pending={heart.isPending || skip.isPending}
+                  // A heart, a skip or a final while a typed change is being read would make that change fail as "changed by someone else".
+                  pending={heart.isPending || skip.isPending || say.of(selected.id).pending}
                   onPrev={selectedIndex > 0 ? () => setSelectedId(landed[selectedIndex - 1]!.id) : undefined}
                   onNext={selectedIndex < landed.length - 1 ? () => setSelectedId(landed[selectedIndex + 1]!.id) : undefined}
+                  made={finalEndedOf(selected, view.finals) === "exists"}
                   onMakeFinal={makeSelectedFinal}
                   onHeart={(on) => onHeart(selected, on)}
                   onSkip={() => setSkipId(selected.id)}
                   onLook={() => setViewerId(selected.id)}
+                  picking={isActionable(selected) && canMake && !selected.ad ? { part: shownPart(selected, part), onPick: pickPart } : undefined}
                 />
-                {isActionable(selected) && canMake && (
+                {isActionable(selected) && canMake && selected.ad && (
+                  // A designed ad takes none of the classic changes: its own Edit screen is the one place.
+                  <div id="studio-change-preview" className="scroll-mt-20 rounded-lg border p-3" data-slot="studio-change-preview">
+                    <Button asChild variant="outline" className="h-11">
+                      <Link href={STUDIO_PATHS.editAd(id, selected.id)}>{STUDIO_COPY.shortlist.editAd}</Link>
+                    </Button>
+                  </div>
+                )}
+                {isActionable(selected) && canMake && !selected.ad && (
                   <details open id="studio-change-preview" className="scroll-mt-20 rounded-lg border px-3" data-slot="studio-change-preview">
                     <summary className="flex min-h-11 cursor-pointer items-center text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring">{P.change.summary}</summary>
                     <div className="pb-3">
@@ -509,13 +555,17 @@ export function CreativeWorkspace({ id }: { id: string }) {
                         preview={selected}
                         canMake={canMake}
                         hidePicture
+                        part={shownPart(selected, part)}
+                        onPart={setPart}
+                        say={say}
+                        saving={heart.isPending || skip.isPending}
                         onHistory={() => setHistoryOpen(true)}
                         alt={C.previewAlt(selectedIndex + 1, landed.length, selected.headline ?? "", selected.productTitle ?? "")}
                       />
                     </div>
                   </details>
                 )}
-              </>
+              </div>
             ) : (
               <p role="status" className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
                 {P.list.making}
@@ -525,7 +575,14 @@ export function CreativeWorkspace({ id }: { id: string }) {
             <DroppedLine
               count={view.safetySummary.dropped}
               notes={view.safetySummary.notes}
-              onChangeWording={firstActionable && canMake ? () => openChange(firstActionable.id) : undefined}
+              onChangeWording={
+                firstActionable && canMake
+                  ? () => {
+                      setPart("headline");
+                      openChange(firstActionable.id);
+                    }
+                  : undefined
+              }
             />
             {phase === "ready" && landed.some(isActionable) && canMake && (
               <section className="space-y-2 rounded-lg border bg-card p-3 sm:p-4" aria-labelledby="studio-more-choices">
@@ -533,8 +590,8 @@ export function CreativeWorkspace({ id }: { id: string }) {
                   {P.moreChoices.title}
                 </h2>
                 <div className="flex flex-wrap gap-4">
-                  <OneMore id={id} canMake={canMake} count={1} />
-                  <OneMore id={id} canMake={canMake} count={2} />
+                  <OneMore id={id} canMake={canMake} count={1} whole={view.brief.productIds.length === 0} />
+                  <OneMore id={id} canMake={canMake} count={2} whole={view.brief.productIds.length === 0} />
                 </div>
                 <p className="text-sm text-muted-foreground">{P.moreChoices.help}</p>
               </section>
@@ -557,7 +614,7 @@ export function CreativeWorkspace({ id }: { id: string }) {
                 <FinalTile
                   final={f}
                   alt={photoAlt(f.previewId)}
-                  canMake={canMake}
+                  canMake={canMake && !say.of(f.previewId).pending}
                   picture={
                     f.state === "ready" ? (
                       <FinalReview
@@ -608,7 +665,7 @@ export function CreativeWorkspace({ id }: { id: string }) {
         previews={landed}
         index={viewerIndex}
         open={viewerId !== null && landed.length > 0}
-        canMake={canMake}
+        canMake={canMake && !say.anyPending}
         onIndex={(i) => setViewerId(landed[i]?.id ?? null)}
         onClose={() => setViewerId(null)}
         onHeart={onHeart}
@@ -622,7 +679,7 @@ export function CreativeWorkspace({ id }: { id: string }) {
         }}
       />
 
-      <VersionHistorySheet creativeId={id} open={historyOpen} onOpenChange={setHistoryOpen} previews={landed} canMake={canMake} />
+      <VersionHistorySheet creativeId={id} open={historyOpen} onOpenChange={setHistoryOpen} previews={landed} canMake={canMake && !say.anyPending} />
 
       <NotForMeDialog
         open={skipId !== null}

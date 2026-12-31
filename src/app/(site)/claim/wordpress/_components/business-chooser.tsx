@@ -11,16 +11,20 @@
  */
 
 import { useState, type ReactNode } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { Globe } from "lucide-react";
 import { useAuth } from "@/providers/auth-provider";
 import { FlowButton, FlowCard, FlowHead, FlowNotice, FlowPage, FlowSpinner, flowFacts, flowOption } from "@/components/marketing/flow/flow-kit";
-import { AddBusinessDialog } from "@/components/upgrade/add-business-dialog";
+import { ChunkFailedDialog, chunkOr } from "@/lib/lazy-chunk";
 import { boughtForStore, rememberBoughtForStore, sessionStore } from "@/lib/add-business";
 import { claimWordpressBusiness, type ClaimBusiness, type ClaimCandidates } from "@/lib/api/wordpress-claim";
 import { cn } from "@/lib/utils";
 import { errCopy, type ClaimCopy } from "./claim-copy";
 import { ClaimBody } from "./claim-body";
+
+// Its own chunk, asked for once the page is up: most people who connect a site never buy a plan here, and it is not needed for the first screen.
+const AddBusinessDialog = dynamic(chunkOr(() => import("@/components/upgrade/add-business-dialog").then((m) => m.AddBusinessDialog), ChunkFailedDialog), { ssr: false });
 
 /** The link itself is finished, or this session may not write at all: no other choice on this page would help. */
 const DEAD_LINK = ["CLAIM_ALREADY_CLAIMED", "CLAIM_EXPIRED", "CLAIM_INVALID", "CLAIM_SITE_NOT_FOUND", "FORBIDDEN"];

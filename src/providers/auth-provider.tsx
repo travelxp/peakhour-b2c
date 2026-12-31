@@ -37,6 +37,7 @@ import {
   broadcastScopeChange,
   listenScopeChange,
 } from "@/lib/auth-session";
+import { installSupportLook, isLooking } from "@/lib/support-look";
 import { Button } from "@/components/ui/button";
 import { DEFAULT_NUMBER_LOCALE, setNumberLocale } from "@/lib/number-format";
 import { numberLocaleForCountry } from "@/lib/locale";
@@ -45,6 +46,8 @@ import { abortScopeChange, beginScopeChange, clearAllPlanStashes } from "@/lib/p
 // Start /me as soon as this chunk is evaluated -- before React hydrates and
 // before the QueryClient exists. fetchMe() hands the in-flight request to the
 // query. No-op on the server.
+// ★BEFORE it: when this tab is Peakhour support looking at a merchant (lib/support-look.ts), no request may leave with this browser's own session.
+installSupportLook();
 primeMe();
 
 interface AuthState {
@@ -69,9 +72,13 @@ interface AuthContextValue extends AuthState {
   /** The last /me attempt failed for a reason that is NOT "signed out" (5xx,
    *  timeout, offline). The last known identity, if any, is kept. */
   isUnreachable: boolean;
+  /** /me has never answered in this tab: still loading, or every attempt failed. ★Not `isUnreachable`, which is also true when a later
+   *  re-check fails after the api said "signed out". */
+  isSessionUnknown: boolean;
   /** Try /me again now (also retried automatically, with backoff). */
   retry: () => void;
-  logout: () => Promise<void>;
+  /** Signs out and goes to `to` (a path on this site), or /auth. Anything but a string (a click event) means /auth. */
+  logout: (to?: string) => Promise<void>;
   refreshUser: () => Promise<void>;
   switchOrg: (orgId: string, opts?: SwitchOptions) => Promise<void>;
   switchBusiness: (businessId: string, opts?: SwitchOptions) => Promise<void>;
@@ -201,7 +208,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     queryClient,
   ]);
 
-  const logout = useCallback(async () => {
+  const logout = useCallback(async (to?: string) => {
+    // a look has no session to sign out of, and the staff member's own one in other tabs stays
+    if (isLooking()) return (await import("@/lib/support-look-run")).endLook();
     beginScopeChange(); // plan pages still open neither send nor stash from here on
     try {
       await apiLogout();
@@ -220,7 +229,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     // this provider instance if the layout doesn't unmount) gets a
     // clean attempt. router.push("/auth") doesn't guarantee remount.
     autoResolveAttempted.current = false;
-    router.push("/auth");
+    router.push(typeof to === "string" ? to : "/auth");
   }, [router, queryClient]);
 
   // Cache scope: most queries (jobs, content stats, integrations, …) are
@@ -312,6 +321,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       value={{
         ...state,
         isUnreachable,
+        isSessionUnknown: me.data === undefined,
         retry,
         logout,
         refreshUser,

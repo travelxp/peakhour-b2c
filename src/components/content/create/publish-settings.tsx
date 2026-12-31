@@ -33,7 +33,7 @@ export function PublishSettings({ s, v, bestTime, problems }: { s: Session; v: P
   const image = v.mediaUrls[0];
   const busy = s.busy !== "idle" || s.viewerNote !== null;
   const code = q.error instanceof ApiError ? q.error.code : null;
-  const blocked = code === "AMBIGUOUS_CONNECTION" ? (problems.at(-1) ?? null) : null;
+  const blocked = code === "AMBIGUOUS_CONNECTION" || code === "MAIN_BLOG_DISCONNECTED" ? (problems.at(-1) ?? null) : null;
   // the saved category or author was chosen on another site: said above the fields, and seeing it here is what lets the page's Schedule and Publish now go
   const moved = !!o && siteMoved(v.blog?.publish, o.connectionId);
   const { seeSite, showSite } = s;

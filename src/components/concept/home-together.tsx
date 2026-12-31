@@ -30,6 +30,9 @@ export function HomeTogether() {
         </div>
       </div>
       <div className="rows2">
+        <span className="spine" aria-hidden>
+          <i />
+        </span>
         {ROWS.map((r) => (
           <div className="sr rv" key={r.label}>
             <div className="sx2 bad">
@@ -43,6 +46,9 @@ export function HomeTogether() {
               <small>{r.label}</small>
             </div>
             <div className="sx2 good">
+              <span className="pipe" aria-hidden>
+                <i />
+              </span>
               <span className="mk" aria-hidden>✓</span>
               <p>{r.good}</p>
             </div>

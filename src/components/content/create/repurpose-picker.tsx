@@ -7,6 +7,7 @@ import { ChannelLogo } from "@/components/console/channel-logo";
 import { StatusPill } from "@/components/console/status-pill";
 import { PriceButton } from "@/components/console/price-button";
 import { useRepurposeQuote } from "@/hooks/use-repurpose-quote";
+import { useMainBlog } from "@/hooks/use-main-blog";
 import { versionName } from "@/lib/content-create-versions";
 import type { Session } from "./use-create-session";
 import { fmtNum } from "@/lib/number-format";
@@ -26,16 +27,19 @@ interface Candidate {
 /** `onDone` gets the first channel written (to open its tab), or nothing when the merchant left without writing. */
 export function RepurposePicker({ s, preset, onDone }: { s: Session; preset: string[]; onDone: (firstWritten?: string) => void }) {
   const taken = useMemo(() => new Set(s.all.map((v) => v.platform)), [s.all]);
+  const main = useMainBlog({ enabled: s.blogConnected.length > 0, lite: true }).data?.mainBlog;
+  const mainLost = main?.connected === false && s.blogConnected.some((c) => !taken.has(c));
   const candidates = useMemo<Candidate[]>(() => {
     const out: Candidate[] = s.fit.rows
       .filter((r) => !taken.has(r.channel))
       .map((r) => ({ channel: r.channel, word: r.word, tone: r.band === "green" ? "ok" : r.band === "amber" ? "gold" : "med", ...(r.rationale ? { note: r.rationale } : {}), recommended: r.recommended }));
     // A connected blog site gets an article as one more version (its own tab: title and body), priced as an article. It is never ticked for the merchant.
-    for (const channel of s.blogConnected) {
+    // The main blog is listed first (L-6).
+    for (const channel of [...s.blogConnected].sort((a, b) => Number(b === main?.channel) - Number(a === main?.channel))) {
       if (!taken.has(channel)) out.push({ channel, word: "Article", tone: "med", note: "A long article for your site, written from this post.", recommended: false });
     }
     return out;
-  }, [s.fit.rows, s.blogConnected, taken]);
+  }, [s.fit.rows, s.blogConnected, taken, main?.channel]);
 
   const [choices, setChoices] = useState<Record<string, boolean>>({});
   const ticked = candidates.filter((c) => (c.channel in choices ? choices[c.channel] : preset.includes(c.channel) || (preset.length === 0 && c.recommended))).map((c) => c.channel);
@@ -51,6 +55,7 @@ export function RepurposePicker({ s, preset, onDone }: { s: Session; preset: str
         <h2 className="font-display text-lg font-semibold">Repurpose for other channels</h2>
         <p className="text-sm text-muted-foreground">Peakhour writes a version for each channel you tick. You see the price first and are charged only for the versions written.</p>
       </div>
+      {mainLost && <p role="alert" className="text-sm text-destructive-on-tint">Peakhour cannot publish to your main blog right now. Choose where this article goes, or change the main blog in Connected accounts.</p>}
       {s.fit.failed && <p role="status" className="text-sm text-muted-foreground">The channel fit could not be read, so nothing is ticked for you. Choose the channels yourself.</p>}
       {s.fit.pending && candidates.length === 0 && <p role="status" className="text-sm text-muted-foreground">Reading which channels suit this post.</p>}
       {candidates.length === 0 && !s.fit.pending && <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">Every connected channel already has a version. Write again from its tab, or connect another channel in Settings.</p>}

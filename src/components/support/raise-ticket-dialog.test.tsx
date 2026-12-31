@@ -36,6 +36,8 @@ vi.mock("@/lib/support/upload", async (orig) => ({ ...(await orig<typeof import(
 const { default: RaiseTicketDialog } = await import("./raise-ticket-dialog");
 const { clearFailedRequests, recordFailedRequest } = await import("@/lib/last-error");
 
+// the tick box measures itself, and jsdom has no ResizeObserver
+(globalThis as { ResizeObserver?: unknown }).ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} };
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 let host: HTMLDivElement;
@@ -135,10 +137,22 @@ describe("a problem", () => {
     expect(sent).toMatchObject({ category: "bug", description: "The pictures on Stock show grey boxes", blocking: "no" });
     expect(sent.context).toMatchObject({ module: "commerce", pageLabel: "Commerce › Stock", role: "owner" });
     expect(sent.attachmentIds).toBeUndefined();
+    expect(sent).not.toHaveProperty("letSupportLook");
     expect(text()).toContain("Sent · ticket #0418");
     expect(text()).toContain("email you at t•••@tablestory.in");
     expect(text()).toContain("You'll usually hear from us within 1 working day.");
     expect(body().querySelector('a[href="/dashboard/support?ticket=new1"]')?.textContent).toBe("Open the ticket");
+  });
+
+  it("★support may look only when the box was ticked, and it is never ticked for the person", async () => {
+    await open();
+    await click(btn(/Something isn't working/));
+    await type("The pictures on Stock show grey boxes");
+    const box = body().querySelector("#raise-look");
+    expect(box?.getAttribute("aria-checked")).toBe("false");
+    await click(box);
+    await click(btn(/^Send/));
+    expect(h.api.create.mock.calls[0]![0]).toMatchObject({ letSupportLook: true });
   });
 
   it("the blocking answer is sent as chosen", async () => {

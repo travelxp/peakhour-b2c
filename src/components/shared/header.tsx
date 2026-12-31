@@ -1,5 +1,6 @@
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { getLocale, getTranslations } from "next-intl/server";
+import { hasSessionCookie } from "@/lib/auth-cookies";
 import { getPublicCatalog, signupCta } from "@/lib/catalog";
 import { marketingTrialDays } from "@/lib/pricing";
 import { HeaderNav, type HeaderCta, type HeaderLabels } from "@/components/shared/header-nav";
@@ -32,6 +33,7 @@ export function headerLabels(nav: Translate, common: Translate): HeaderLabels {
     userMenu: nav("userMenu"),
     openMenu: nav("openMenu"),
     closeMenu: nav("closeMenu"),
+    backToWebsite: nav("backToWebsite"),
     languageChip: common("languageChip"),
     languageChipShort: common("languageChipShort"),
     languageMore: common("languageMore"),
@@ -75,10 +77,13 @@ export async function Header({ minimal = false }: { minimal?: boolean } = {}) {
   const platformCta = signupCta(catalog?.platform?.signupMode ?? "open", trialDays);
 
   const locale = (await getLocale()) as Locale;
-  const found = pageForPublicPath((await headers()).get(PATH_HEADER) ?? "");
+  const [h, jar] = await Promise.all([headers(), cookies()]);
+  const found = pageForPublicPath(h.get(PATH_HEADER) ?? "");
   const cta = headerCtaForPage(found?.page, platformCta);
   // Null (so the static English chip stays) until a second locale is published.
   const options = languageOptions(found?.page, locale);
   const languageSwitcher = options.length > 0 ? <LanguageSwitcher options={options} /> : null;
-  return <HeaderNav minimal={false} cta={cta} labels={labels} languageSwitcher={languageSwitcher} />;
+  // So a signed-in person's first paint already has the account button, not "Sign in" and then a swap.
+  const sessionHint = hasSessionCookie(h.get("host"), (name) => jar.get(name)?.value);
+  return <HeaderNav minimal={false} cta={cta} labels={labels} languageSwitcher={languageSwitcher} sessionHint={sessionHint} />;
 }

@@ -311,6 +311,7 @@ describe("the shortlist and finals", () => {
   it("the summary appears only once finals are done and not all came through", () => {
     const f = (id: string, state: FinalRow["state"]): FinalRow => ({ id, previewId: id, state, width: null, height: null, match: null });
     expect(finalsSummary([f("a", "ready"), f("b", "blocked")])).toBe("1 of 2 are ready. You're charged for the 1 that came through.");
+    expect(finalsSummary([f("a", "failed")])).toBe("We couldn't make the full-quality picture. You weren't charged.");
     expect(finalsSummary([f("a", "ready"), f("b", "ready")])).toBeNull();
     expect(finalsSummary([f("a", "ready"), f("b", "queued")])).toBeNull();
     expect(finalsSummary([])).toBeNull();
@@ -445,5 +446,11 @@ describe("a Content Plan idea starts a plan", () => {
     const long = planIdeaLine({ title: "x", summary: "word ".repeat(80) });
     expect(long.length).toBeLessThanOrEqual(140);
     expect(long.endsWith("…")).toBe(true);
+  });
+});
+
+describe("a language we cannot set words in yet", () => {
+  it("says so plainly, and that nothing was charged", () => {
+    expect(studioRefusal(new ApiError("SCRIPT_NOT_SUPPORTED", "x", 422))).toEqual({ code: "SCRIPT_NOT_SUPPORTED", tone: "error", text: "We can't set words in this language yet, so this can't be done. You weren't charged." });
   });
 });

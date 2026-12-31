@@ -117,6 +117,8 @@ export interface CreateTicketBody {
   joinKnownIssueId?: string;
   /** A question sent after Peakhour's free answer was shown (the team reads it knowing that). */
   answerShown?: boolean;
+  /** "Let Peakhour support look" was ticked (owners and admins only). */
+  letSupportLook?: true;
 }
 
 export interface CreatedTicket {
@@ -125,6 +127,8 @@ export interface CreatedTicket {
   status: TicketStatus;
   replyTimeLabel?: string;
   replyDueAt?: string;
+  /** Only when "Let Peakhour support look" was ticked: whether they now can. */
+  supportCanLook?: boolean;
 }
 
 export interface MatchResult {

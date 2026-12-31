@@ -26,6 +26,10 @@ export interface TermPrice {
   /** The list price when a campaign discounts `amount`. */
   listAmount?: number;
   discountPct?: number;
+  /** How many terms the discount holds; null = for life; absent with none. */
+  discountDurationTerms?: number | null;
+  /** A discount that ends: the first day `listAmount` is charged, as the api dates it. */
+  discountFullPriceAt?: string;
 }
 
 /** A held line's interval as a price suffix. An absent or unknown interval is
@@ -172,4 +176,18 @@ export function lineCostText(
  *  (`intervalSuffix`'s rule). */
 function intervalOf(interval: string | null | undefined): BillingInterval {
   return interval === "quarter" || interval === "year" ? interval : "month";
+}
+
+/**
+ * What the business PAYS for the plan it holds on `term`, from `/v1/billing/summary`, or null when the summary does not say. The picker's own price is the newest
+ * version's, which after a price change is not what they hold. Where a line is ending and its replacement waits (a plan or price change), the ending one is billing now.
+ */
+export function heldLinePrice(
+  summary: { products: ReadonlyArray<{ tier: string | null; interval: string; amount: number | null; currency: string | null; endsAt?: string | null }> } | undefined,
+  tier: string,
+  term: BillingTerm,
+): { amount: number; currency: string } | null {
+  const lines = (summary?.products ?? []).filter((l) => l.tier === tier && l.interval === INTERVAL_OF[term]);
+  const line = lines.find((l) => l.endsAt) ?? lines[0];
+  return line && line.amount !== null && line.currency ? { amount: line.amount, currency: line.currency } : null;
 }

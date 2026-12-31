@@ -1,5 +1,6 @@
 "use client";
 
+import { canMakePictures } from "@/lib/studio-flow";
 import { StudioSteps } from "@/components/studio/studio-steps";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
@@ -16,7 +17,8 @@ import { Toolbar } from "@/components/console/toolbar";
 import { ConfirmAction } from "@/components/console/confirm-action";
 import { StatusPill } from "@/components/console/status-pill";
 import { MakeFinalSheet, useMakeFinalFlow } from "@/components/studio/make-final";
-import { useFinalQuote, usePress, usePressQuote, useRemoveFromShortlist, useShortlist, useStudioAbilities } from "@/hooks/use-studio-flow";
+import { useFinalPrice } from "@/hooks/use-final-price";
+import { usePress, usePressQuote, useRemoveFromShortlist, useShortlist, useStudioAbilities } from "@/hooks/use-studio-flow";
 import { useStudioAvailability } from "@/hooks/use-studio";
 import { useLibrary } from "@/hooks/use-studio-library";
 import type { LibraryItem } from "@/lib/api/creative";
@@ -56,7 +58,7 @@ export function ShortlistHeaderActions() {
         <Link href={STUDIO_ROUTES.home}>Make more</Link>
       </Button>
       {flow.eligible.length > 0 && (
-        <PriceButton
+        <PriceButton peaksIcon
           type="button"
           disabled={flow.final !== "on" || !flow.canMake || !q}
           price={q ? (q.free ? 0 : q.peaks) : undefined}
@@ -134,9 +136,9 @@ export function WhyCard({ why, memory }: { why: WhyLine[]; memory: { status: Ret
  * "Make 2 more like this · up to N Peaks". The price is the quote of exactly this press (the ceiling is rounded UP to the next 5), shown on the button before it is pressed; the
  * press itself waits for a confirm that says it again. Off, with the reason, while previews are not available; a refusal is told, nothing is charged.
  */
-export function MoreLikeThis({ creativeId, canMake }: { creativeId: string; canMake: boolean }) {
+export function MoreLikeThis({ creativeId, canMake, whole = false }: { creativeId: string; canMake: boolean; whole?: boolean }) {
   const availability = useStudioAvailability();
-  const on = availability.capabilities.previews === "on";
+  const on = canMakePictures(availability.capabilities, whole);
   const quote = usePressQuote(creativeId, "more", 2, canMake && on);
   const press = usePress();
   const [open, setOpen] = useState(false);
@@ -145,7 +147,7 @@ export function MoreLikeThis({ creativeId, canMake }: { creativeId: string; canM
   const upTo = peaks !== undefined ? ceilToFive(peaks) : undefined;
   return (
     <>
-      <PriceButton type="button" variant="outline" disabled={!on || quote.notReleased || peaks === undefined || press.isPending} price={upTo !== undefined ? { upTo } : undefined} onClick={() => setOpen(true)}>
+      <PriceButton peaksIcon type="button" variant="outline" disabled={!on || quote.notReleased || peaks === undefined || press.isPending} price={upTo !== undefined ? { upTo } : undefined} onClick={() => setOpen(true)}>
         {S.moreLikeThis}
       </PriceButton>
       <ConfirmAction
@@ -154,6 +156,7 @@ export function MoreLikeThis({ creativeId, canMake }: { creativeId: string; canM
         title={S.moreConfirm.title}
         what={`${S.moreConfirm.what} ${S.moreConfirm.charged}`}
         cost={upTo !== undefined ? { upTo } : undefined}
+        peaksIcon
         confirmLabel={S.moreConfirm.go}
         pending={press.isPending}
         onConfirm={() =>
@@ -167,13 +170,20 @@ export function MoreLikeThis({ creativeId, canMake }: { creativeId: string; canM
   );
 }
 
-function Detail({ item, groupSize, memory }: { item: ShortlistItem; groupSize: number; memory: Parameters<typeof WhyCard>[0]["memory"] }) {
+/** The one preview a sheet was opened for, and how its page hears that finals are switched off. */
+interface Making {
+  previewId: string;
+  off: () => void;
+}
+
+function Detail({ item, groupSize, memory, onMake }: { item: ShortlistItem; groupSize: number; memory: Parameters<typeof WhyCard>[0]["memory"]; onMake: (m: Making) => void }) {
   const flow = useMakeFinalFlow();
   const { canMake } = useStudioAbilities();
   const remove = useRemoveFromShortlist();
-  const [open, setOpen] = useState(false);
   const eligible = isEligibleForFinal(item);
-  const quote = useFinalQuote(1, flow.final === "on" && canMake && eligible);
+  // A look that has its final offers no other: the row says so.
+  const made = shortlistChip(item) === "made";
+  const quote = useFinalPrice([item], flow.final === "on" && canMake && eligible);
   const q = quote.quote;
   const title = item.headline || S.untitled;
   const postTitle = item.post?.title ?? "";
@@ -196,17 +206,17 @@ function Detail({ item, groupSize, memory }: { item: ShortlistItem; groupSize: n
         <div className="flex flex-wrap items-center gap-2">
           {item.kind === "words" ? (
             <p className="text-sm text-muted-foreground">Words have no final to make. Open it to use them in a post.</p>
-          ) : (
-            <PriceButton
+          ) : made ? null : (
+            <PriceButton peaksIcon
               type="button"
               disabled={!eligible || flow.final !== "on" || !canMake || !q}
               price={q ? (q.free ? 0 : q.peaks) : undefined}
-              onClick={() => setOpen(true)}
+              onClick={() => onMake({ previewId: item.previewId, off: () => flow.setOffNow(true) })}
             >
               {flow.final === "coming_soon" ? S.finalSoon : "Make final"}
             </PriceButton>
           )}
-          {item.kind !== "words" && <MoreLikeThis creativeId={item.creativeId} canMake={canMake} />}
+          {item.kind !== "words" && <MoreLikeThis creativeId={item.creativeId} canMake={canMake} whole={item.productTitle === null} />}
           <Button asChild variant="ghost">
             <Link href={STUDIO_PATHS.creative(item.creativeId)}>Open all previews</Link>
           </Button>
@@ -224,13 +234,12 @@ function Detail({ item, groupSize, memory }: { item: ShortlistItem; groupSize: n
         </div>
         {(item.kind !== "words" || groupSize > 1) && (
         <p className="text-sm text-muted-foreground">
-          {item.kind !== "words" && `Each final is made from the exact preview you picked. ${finalLands(item)}`}
+          {item.kind !== "words" && !made && `Each final is made from the exact preview you picked. ${finalLands(item)}`}
           {groupSize > 1 ? `${item.kind !== "words" ? " " : ""}The other ${groupSize - 1} kept ${groupSize - 1 === 1 ? "preview stays" : "previews stay"} here until you remove ${groupSize - 1 === 1 ? "it" : "them"}.` : ""}
         </p>
         )}
         {!canMake && <p className="text-sm text-muted-foreground">{STUDIO_COPY.refusal.askAnEditorToMake}</p>}
       </section>
-      <MakeFinalSheet open={open} onOpenChange={setOpen} items={[item]} onNotReleased={() => flow.setOffNow(true)} />
       <WhyCard why={item.why ?? []} memory={memory} />
     </>
   );
@@ -269,6 +278,7 @@ function ShortlistBody() {
   const tab: ShortlistTab = isShortlistTab(urlTab) ? urlTab : "waiting";
   const [filters, setFilters] = useState<Omit<ShortlistFilters, "tab">>(NO_FILTERS);
   const finals = useLibrary({ view: "made", page: 1 });
+  const [making, setMaking] = useState<Making | null>(null);
   const setTab = (key: string) => {
     if (!isShortlistTab(key)) return;
     const next = new URLSearchParams(params.toString());
@@ -423,7 +433,7 @@ function ShortlistBody() {
               </span>
             </span>
           )}
-          renderDetail={(r) => <Detail key={r.item.previewId} item={r.item} groupSize={r.siblings} memory={memory} />}
+          renderDetail={(r) => <Detail key={r.item.previewId} item={r.item} groupSize={r.siblings} memory={memory} onMake={setMaking} />}
         />
       </>
     );
@@ -433,6 +443,13 @@ function ShortlistBody() {
       {toolbar}
       {channelRow}
       {body}
+      {/* ★Held by the page, not the preview's panel: a preview that leaves the list takes its panel with it, and an open sheet must stay to say why. */}
+      <MakeFinalSheet
+        open={making !== null}
+        onOpenChange={(o) => !o && setMaking(null)}
+        items={items.filter((i) => i.previewId === making?.previewId && isEligibleForFinal(i))}
+        onNotReleased={() => making?.off()}
+      />
     </div>
   );
 }

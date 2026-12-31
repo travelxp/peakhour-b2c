@@ -10,6 +10,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
+import { PictureParts } from "@/components/studio/picture-parts";
 import { PreviewImage } from "@/components/studio/preview-card";
 import { ApprovalSendSheet, type SendablePreview } from "@/components/studio/approval-send";
 import { MediaImage } from "@/components/shared/media-image";
@@ -23,7 +24,9 @@ import { STUDIO_COPY } from "@/lib/studio-copy";
 import { BATCH_COPY } from "@/lib/studio-batch-copy";
 import { CREATIVE_PAGE_COPY } from "@/lib/studio-creative-copy";
 import { isActionable } from "@/lib/studio-flow";
+import type { PartKey } from "@/lib/studio-parts";
 import { cn } from "@/lib/utils";
+import { PeaksText } from "@/components/peaks/peaks-text";
 
 const P = CREATIVE_PAGE_COPY;
 
@@ -160,9 +163,13 @@ export interface PreviewDetailProps {
   onPrev?: () => void;
   onNext?: () => void;
   onMakeFinal: () => void;
+  /** This look already has its final: said in place of the button. */
+  made?: boolean;
   onHeart: (on: boolean) => void;
   onSkip: () => void;
   onLook: () => void;
+  /** Click a part of the picture to change it. Absent for a viewer and for a picture that cannot be changed now. */
+  picking?: { part: PartKey; onPick: (part: PartKey) => void };
 }
 
 /** The picture that is open: Make this final (priced), Keep it, Not for me and Look closely, with the plain promise under them. */
@@ -185,14 +192,18 @@ export function PreviewDetail(p: PreviewDetailProps) {
         </span>
       </div>
       <div className="relative mx-auto max-w-md overflow-hidden rounded-md border">
-        <PreviewImage preview={preview} alt={p.alt} />
-        <span className="absolute start-2 top-2 rounded bg-background/90 px-2 py-0.5 text-xs">{P.detail.notFinal}</span>
+        <PreviewImage preview={preview} alt={p.alt}>{p.picking && <PictureParts preview={preview} selected={p.picking.part} onSelect={p.picking.onPick} />}</PreviewImage>
+        <span className="pointer-events-none absolute start-2 top-2 rounded bg-background/90 px-2 py-0.5 text-xs">{P.detail.notFinal}</span>
       </div>
       <div className="flex flex-wrap gap-2">
-        <Button type="button" className="h-11" disabled={!actionable || !p.canMake || p.pending || p.final !== "on" || p.finalQuote.state !== "quote"} onClick={p.onMakeFinal}>
-          {p.final === "coming_soon" ? BATCH_COPY.soon : P.detail.makeFinal}
-          {price && <span className="opacity-80"> · {price}</span>}
-        </Button>
+        {p.made ? (
+          <p className="flex h-11 items-center text-sm font-medium">{STUDIO_COPY.shortlist.chip.made}</p>
+        ) : (
+          <Button type="button" className="h-11" disabled={!actionable || !p.canMake || p.pending || p.final !== "on" || p.finalQuote.state !== "quote"} onClick={p.onMakeFinal}>
+            {p.final === "coming_soon" ? BATCH_COPY.soon : P.detail.makeFinal}
+            {price && <span className="opacity-80"> · <PeaksText>{price}</PeaksText></span>}
+          </Button>
+        )}
         <Button type="button" variant="outline" className="h-11" aria-pressed={preview.liked} disabled={!actionable || !p.canMake || p.pending} onClick={() => p.onHeart(!preview.liked)}>
           <Heart aria-hidden="true" className={cn("size-4", preview.liked && "fill-current")} />
           {preview.liked ? P.detail.kept : P.detail.keep} <span className="opacity-80">· {STUDIO_COPY.quote.free.toLowerCase()}</span>
@@ -204,9 +215,9 @@ export function PreviewDetail(p: PreviewDetailProps) {
           {P.detail.lookClosely}
         </Button>
       </div>
-      {p.final === "on" && p.finalQuote.state === "unavailable" && <p className="text-sm text-muted-foreground">{STUDIO_COPY.quote.unavailable}</p>}
-      {p.final === "on" && p.finalQuote.state === "loading" && <p className="text-sm text-muted-foreground">{STUDIO_COPY.quote.loading}</p>}
-      <p className="text-sm text-muted-foreground">{P.detail.promise}</p>
+      {!p.made && p.final === "on" && p.finalQuote.state === "unavailable" && <p className="text-sm text-muted-foreground">{STUDIO_COPY.quote.unavailable}</p>}
+      {!p.made && p.final === "on" && p.finalQuote.state === "loading" && <p className="text-sm text-muted-foreground">{STUDIO_COPY.quote.loading}</p>}
+      {!p.made && <p className="text-sm text-muted-foreground">{P.detail.promise}</p>}
     </section>
   );
 }

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderToStaticMarkup as rawMarkup } from "react-dom/server";
+import { renderToStaticMarkup } from "@/components/peaks/static-markup-without-icons";
 
 vi.mock("next/link", () => ({
   default: ({ href, children, ...rest }: { href: string; children: React.ReactNode }) => (
@@ -10,7 +11,6 @@ vi.mock("next/link", () => ({
 }));
 
 const { BriefView } = await import("./brief-view");
-const { ProductPickerView } = await import("./product-picker");
 const { QuoteBlock } = await import("./studio-quote");
 
 import type { BriefViewProps } from "./brief-view";
@@ -62,7 +62,43 @@ const base = (over: Partial<BriefViewProps> = {}): BriefViewProps => ({
 });
 const render = (over: Partial<BriefViewProps> = {}) => renderToStaticMarkup(<BriefView {...base(over)} />);
 /** The primary button's tag, to read whether it is disabled. */
-const makeButton = (html: string, label: string) => new RegExp(`<button[^>]*>${label}(?:<span[^>]*>[^<]*</span>)?</button>`).exec(html)?.[0] ?? "";
+const makeButton = (html: string, label: string) => new RegExp(`<button[^>]*>${label}(?:<span[^>]*data-slot="price"[^>]*>(?:(?!</button>).)*</span>)?</button>`).exec(html)?.[0] ?? "";
+
+/** Each count tab: whether it is chosen, and its words with the icon's markup gone. */
+const tabs = (html: string) =>
+  [...html.matchAll(/<button type="button" role="radio" aria-checked="(true|false)"[^>]*>(.*?)<\/button>/g)]
+    .map((m) => ({ checked: m[1] === "true", text: m[2]!.replace(/<[^>]+>/g, "") }))
+    .filter((t) => /^\d previews/.test(t.text));
+
+describe("the plan (S3): the price on the 2 / 4 / 6 tabs", () => {
+  it("shows each count's own figure under it, with the Peaks icon", () => {
+    const html = rawMarkup(<BriefView {...base({ countPrices: { 2: 340, 4: 680, 6: 1020 } })} />);
+    expect(tabs(html).map((t) => t.text)).toEqual(["2 previews up to 340 Peaks", "4 previews up to 680 Peaks", "6 previews up to 1,020 Peaks"]);
+    expect(html.match(/data-slot="count-price"/g)).toHaveLength(3);
+    // three tabs and the button
+    expect(html.match(/data-slot="peaks-amount"/g)!.length).toBeGreaterThanOrEqual(4);
+  });
+  it("a figure that was not read leaves the number alone, never a 0", () => {
+    const html = render({ countPrices: { 4: 680 }, quote: { state: "unavailable", onRetry: noop } });
+    expect(tabs(html).map((t) => t.text)).toEqual(["2 previews", "4 previews up to 680 Peaks", "6 previews"]);
+    expect(tabs(render()).map((t) => t.text)).toEqual(["2 previews", "4 previews", "6 previews"]);
+  });
+  it("free says free, with no icon", () => {
+    const html = render({ countPrices: { 2: 0 } });
+    expect(tabs(html)[0]!.text).toBe("2 previews free");
+  });
+  it.each([
+    ["words", "words" as const, "50"],
+    ["pictures", "image" as const, "55"],
+  ])("the %s button rounds as its quote line does", (_, kind, want) => {
+    const html = render({ kind, quote: { state: "quote", peaks: 52, units: 4, onRetry: noop } });
+    expect(html).toContain(`up to ${want} Peaks`);
+    expect(html).toMatch(new RegExp(`(Uses ${want} Peaks|Up to ${want} Peaks for)`));
+  });
+  it("words only has no figures on its counts", () => {
+    expect(render({ kind: "words", count: 4, countPrices: { 3: 30, 4: 40 } })).not.toContain('data-slot="count-price"');
+  });
+});
 
 describe("the plan (S3): the rows", () => {
   it("shows the plan with every row, the idea's placeholder and the sticky price bar", () => {
@@ -184,8 +220,7 @@ describe("the plan: states", () => {
 
   it("the count offers 2, 4 and 6 previews, and words only still 3 or 4 options", () => {
     const html = render({ count: 4 });
-    for (const k of [2, 4, 6]) expect(html).toContain(`${k} previews`);
-    expect(html).not.toMatch(/>3 previews</);
+    expect(tabs(html).map((t) => t.text)).toEqual(["2 previews", "4 previews", "6 previews"]);
     const words = render({ kind: "words", count: 4 });
     expect(words).toContain("3 options");
     expect(words).not.toContain("6 options");
@@ -194,7 +229,7 @@ describe("the plan: states", () => {
   });
   it("a plan saved with a count the page no longer offers still shows it, selected", () => {
     const html = render({ count: 3 });
-    expect(html).toMatch(/aria-checked="true"[^>]*>3 previews</);
+    expect(tabs(html)).toContainEqual({ checked: true, text: "3 previews" });
   });
   it("the button says how many previews the segmented count chose", () => {
     expect(render({ count: 3 })).toContain("Make 3 previews");
@@ -374,63 +409,6 @@ describe("ids are unique per brief (SM)", () => {
     expect(new Set(all).size).toBe(all.length);
     expect(all.some((i) => i!.startsWith("studio-"))).toBe(false);
     for (const [, target] of a.matchAll(/(?:for|aria-labelledby|aria-describedby)="([^"]+)"/g)) expect(all).toContain(target);
-  });
-});
-
-describe("the product picker (S4)", () => {
-  const products = [
-    { id: "p1", title: "Silk saree", photo: { mediaId: "m1", url: "https://x/1.jpg", width: 800, height: 1000 } },
-    { id: "p2", title: "Cotton scarf" },
-    { id: "p3", title: "Brass lamp" },
-  ];
-  const pick = (over: Partial<Parameters<typeof ProductPickerView>[0]> = {}) =>
-    renderToStaticMarkup(
-      <ProductPickerView status="ready" products={products} selected={[]} query="" onQuery={noop} onToggle={noop} onRetry={noop} {...over} />,
-    );
-
-  it("tiles are checkboxes named by the product, and the counter says how many of three", () => {
-    const html = pick({ selected: ["p1"] });
-    expect(html).toContain('role="checkbox"');
-    expect(/aria-checked="true"[^>]*>(?:(?!<\/button>).)*Silk saree/.test(html)).toBe(true);
-    expect(html).toContain("1 of 3 chosen");
-    expect(html).toContain('aria-live="polite"');
-  });
-
-  it("a product with no usable photo address shows its title in a tile, never a broken image", () => {
-    const html = pick();
-    expect(html.split("<img").length - 1).toBe(1);
-    expect(html).toContain("Cotton scarf");
-  });
-
-  it("a fourth tick is refused inline, with the limit named", () => {
-    expect(pick({ selected: ["p1", "p2", "p3"], overLimit: true })).toContain("You can pick up to 3 for one post.");
-  });
-
-  it("loading draws skeletons; an error has Retry and never reads as an empty list; offline has no retry", () => {
-    expect(pick({ status: "loading", products: [] })).toContain('aria-busy="true"');
-    const err = pick({ status: "error", products: [] });
-    expect(err).toContain("Retry");
-    expect(err).not.toContain("No products yet");
-    const off = pick({ status: "offline", products: [] });
-    expect(off).toContain("offline");
-    expect(off).not.toContain("Retry");
-  });
-
-  it("no products: the empty state; a search with no match names the search", () => {
-    expect(pick({ products: [] })).toContain("No products yet");
-    const html = pick({ query: "zzz" });
-    expect(html).toContain("No products match &quot;zzz&quot;.");
-  });
-
-  it("a search narrows the tiles", () => {
-    const html = pick({ query: "lamp" });
-    expect(html).toContain("Brass lamp");
-    expect(html).not.toContain("Silk saree");
-  });
-
-  it("says photos are still coming in while the store import runs, and when it stopped", () => {
-    expect(pick({ importing: true })).toContain("Getting photos from your store…");
-    expect(pick({ importStopped: "Shopify stopped sharing photos." })).toContain("Shopify stopped sharing photos.");
   });
 });
 

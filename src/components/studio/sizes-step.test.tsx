@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderToStaticMarkup } from "@/components/peaks/static-markup-without-icons";
 
 vi.mock("next/link", () => ({
   default: ({ href, children, ...rest }: { href: string; children: React.ReactNode }) => (
@@ -185,6 +185,17 @@ describe("post or schedule (S13)", () => {
     const none = renderToStaticMarkup(<PostStepView {...base} chosenUse="post" />);
     expect(none).not.toContain("Write it in Create");
     expect(none).not.toContain("You made this for");
+  });
+  it("★a Story or Reel picture says why Create is not offered: first for 'A new post', else under the captions, and never beside a Create button", () => {
+    const line = "Create takes Feed pictures, and this one is a Story. It is saved in Drive.";
+    const post = renderToStaticMarkup(<PostStepView {...base} createNotFor="Story" chosenUse="post" />);
+    expect(post.split(line)).toHaveLength(2);
+    expect(at(post, "You made this for a new post.")).toBeLessThan(at(post, line));
+    expect(at(post, line)).toBeLessThan(at(post, "Caption for Instagram"));
+    const other = renderToStaticMarkup(<PostStepView {...base} createNotFor="Story" />);
+    expect(other.split(line)).toHaveLength(2);
+    expect(at(other, line)).toBeGreaterThan(at(other, "Caption for Instagram"));
+    expect(renderToStaticMarkup(<PostStepView {...base} create={create} createNotFor="Story" chosenUse="post" />)).not.toContain(line);
   });
 
   it("Post it, the caption with its counter, the disclosure, and the ad-budget line", () => {

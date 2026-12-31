@@ -14,12 +14,12 @@ export interface ChargeLine {
   /** ISO 8601, UTC. A refund line's is when it was given back. */
   at: string;
   task: string;
-  /** Positive for a charge, NEGATIVE for credits given back (the ledger's own sign). */
+  /** Positive for a charge, NEGATIVE for Peaks that came back or were added (the ledger's own sign). */
   credits: number;
-  /** A charge, or a separate line for the credits given back against one. */
-  kind: "charge" | "refund";
-  /** `refunded` marks the original charge, which stays in the record; a refund line is `refund`. */
-  status: "charged" | "refunded" | "refund";
+  /** A charge, a separate line for the credits given back against one, or bonus Peaks from an offer. */
+  kind: "charge" | "refund" | "bonus";
+  /** `refunded` marks the original charge, which stays in the record; a refund line is `refund`; a bonus line is `added` or `taken_back`. */
+  status: "charged" | "refunded" | "refund" | "added" | "taken_back";
   refund?: { at: string; reason: string; automatic: boolean };
   /** On a refund line: the charge it is for (`at` is that charge's time, when known). */
   refundOf?: { id: string; at: string | null };
@@ -45,27 +45,45 @@ export function chargeWhen(iso: string, timeZone?: string): string {
  * What the Status column says. A refunded charge says why, in the words it was given back with; a refund line
  * says which charge it is for, when that is known, and why.
  */
-export function chargeStatusText(line: Pick<ChargeLine, "status" | "refund" | "refundOf" | "reason" | "automatic">, timeZone?: string): string {
+export function chargeStatusText(line: Pick<ChargeLine, "status" | "refund" | "refundOf" | "reason" | "automatic"> & { kind?: ChargeLine["kind"] }, timeZone?: string): string {
+  // ★A kind or status the api adds later says nothing: "Charged" on a line that was not a charge tells a merchant they paid.
+  if (line.kind && !["charge", "refund", "bonus"].includes(line.kind)) return "";
+  if (line.status === "added") return "Added";
+  if (line.status === "taken_back") return "Taken back";
   if (line.status === "refund") {
     const forWhat = line.refundOf?.at ? ` for the charge of ${chargeWhen(line.refundOf.at, timeZone)}` : " for an earlier charge";
     const why = line.reason ? `: ${line.reason}` : "";
     return `Given back${line.automatic ? " automatically" : ""}${forWhat}${why}`;
   }
-  if (line.status !== "refunded") return "Charged";
+  if (line.status === "charged") return line.kind === "bonus" ? "" : "Charged";
+  if (line.status !== "refunded") return "";
   const why = line.refund?.reason ? `: ${line.refund.reason}` : "";
   return `${line.refund?.automatic ? "Refunded automatically" : "Refunded"}${why}`;
 }
 
-/** The amount column: a charge as a number, credits given back with a minus sign (grouping pinned, like every Peaks figure). */
+/**
+ * The amount column, signed by which way the Peaks went (owner, 2026-12-30): "-25" for Peaks going out (a charge, a bonus taken back), "+500"
+ * for Peaks coming in (a bonus, a refund). Zero has no sign. ★The api's `credits` keeps the ledger's own sign (a charge is positive), so it
+ * is turned here. Grouping pinned, like every Peaks figure.
+ */
 export function chargeAmount(credits: number): string {
   if (typeof credits !== "number" || !Number.isFinite(credits)) return "";
-  return credits < 0 ? `-${formatPeaks(-credits)}` : formatPeaks(credits);
+  const sign = credits > 0 ? "-" : credits < 0 ? "+" : "";
+  return `${sign}${formatPeaks(Math.abs(credits))}`;
 }
 
-/** "1 charge" / "25 charges", and "and 2 refunds" when there are any, for the count under the table. */
-export function chargeCount(charges: number, refunds = 0): string {
-  const c = `${fmtNum(charges)} ${charges === 1 ? "charge" : "charges"}`;
-  return refunds > 0 ? `${c} and ${fmtNum(refunds)} ${refunds === 1 ? "refund" : "refunds"}` : c;
+/** The same amount as a screen reader hears it: a sign is not reliably read out, so the direction is said in words. */
+export function chargeAmountSpoken(credits: number): string {
+  if (typeof credits !== "number" || !Number.isFinite(credits)) return "";
+  const way = credits > 0 ? " out" : credits < 0 ? " in" : "";
+  return `${formatPeaks(Math.abs(credits))} Peaks${way}`;
+}
+
+/** "1 charge" / "25 charges", with the refunds and bonus lines when there are any, for the count under the table. */
+export function chargeCount(charges: number, refunds = 0, bonuses = 0): string {
+  const of = (n: number, one: string) => `${fmtNum(n)} ${n === 1 ? one : `${one}s`}`;
+  const parts = [...(charges > 0 || (!refunds && !bonuses) ? [of(charges, "charge")] : []), ...(refunds > 0 ? [of(refunds, "refund")] : []), ...(bonuses > 0 ? [of(bonuses, "bonus line")] : [])];
+  return parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}` : parts[0];
 }
 
 /** The file the browser saves. */

@@ -19,7 +19,7 @@ const { PostStep } = await import("./post-step");
 let root: Root;
 let host: HTMLDivElement;
 let run = 0; // ids are new for each test: what may have been sent is remembered for the page's life
-const size = (id: string, channel: string) => ({ id: `${id}${run}`, format: "feed" as const, channel, label: "Feed post", width: 1080, height: 1350 });
+const size = (id: string, channel: string, format: "feed" | "story" | "reel" = "feed", label = "Feed post") => ({ id: `${id}${run}`, format, channel, label, width: 1080, height: 1350 });
 const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 20)); });
 const createLink = () => [...host.querySelectorAll("a")].find((a) => a.textContent === "Write it in Create");
 const postIt = () => press("Post it");
@@ -33,10 +33,10 @@ beforeEach(async () => {
   host = document.body.appendChild(document.createElement("div"));
   await open();
 });
-async function open() {
+async function open(versions = () => [size("a", "instagram"), size("b", "linkedin")]) {
   root = createRoot(host);
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
-  await act(async () => root.render(<QueryClientProvider client={qc}><PostStep creativeId="c1" versions={[size("a", "instagram"), size("b", "linkedin")]} headlineFallback="" chosenUse="post" onBack={() => {}} onClose={() => {}} /></QueryClientProvider>));
+  await act(async () => root.render(<QueryClientProvider client={qc}><PostStep creativeId="c1" versions={versions()} headlineFallback="" chosenUse="post" onBack={() => {}} onClose={() => {}} /></QueryClientProvider>));
   await settle();
 }
 const press = async (text: string) => {
@@ -100,5 +100,25 @@ describe("Write it in Create beside Post it", () => {
     h.commitPlan.mockRejectedValueOnce(new Error("network"));
     await press("composer");
     expect(createLink()).toBeUndefined();
+  });
+  it("★says why for a Story, and never for a Feed picture whose Create button is only held back because it was sent", async () => {
+    await postIt();
+    expect(createLink()).toBeUndefined();
+    expect(host.textContent).not.toContain("Create takes Feed pictures");
+    act(() => root.unmount());
+    await open(() => [size("r", "instagram", "reel", "Reel")]);
+    expect(createLink()).toBeUndefined();
+    expect(host.textContent).toContain("This picture is a Reel");
+  });
+  it.each([["story", "Story", "Stories"], ["reel", "Reel", "Reel pictures"]] as const)("★a %s offers no Post it, no Schedule it and no caption, and says why; it can still go to an ad (owner 2026-12-28)", async (format, label, plural) => {
+    const buttons = () => [...host.querySelectorAll("button")].map((b) => b.textContent);
+    expect(buttons()).toEqual(expect.arrayContaining(["Post it", "Pick a time"]));
+    act(() => root.unmount());
+    await open(() => [size("a", "instagram", format, label), size("b", "facebook", format, label)]);
+    expect(createLink()).toBeUndefined();
+    for (const gone of ["Post it", "Pick a time", "Post now", "composer"]) expect(buttons()).not.toContain(gone);
+    expect(host.querySelector("textarea")).toBeNull();
+    expect(host.textContent!.split(`can't post or schedule ${plural} yet`).length).toBe(2);
+    expect(buttons()).toEqual(expect.arrayContaining(["Use in an ad", "Save for later"]));
   });
 });

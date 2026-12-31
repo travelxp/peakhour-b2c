@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderToStaticMarkup } from "@/components/peaks/static-markup-without-icons";
 import type { BatchQuote } from "@/lib/api/creative-studio";
 import { STUDIO_COPY } from "@/lib/studio-copy";
 
@@ -21,7 +21,6 @@ vi.mock("@/hooks/use-studio-flow", () => ({ useStudioAbilities: () => ({ canMake
 vi.mock("@/hooks/use-studio-pro", () => ({ useBatchQuote: () => ({}), useCreateBatch: () => ({}) }));
 
 const { BatchConfirmView, MakeForSeveralButton } = await import("./batch-start");
-const { ProductPickerView } = await import("./product-picker");
 
 const noop = () => {};
 const q: BatchQuote = {
@@ -114,18 +113,5 @@ describe("the confirm step", () => {
   });
   it("says Starting while the click is on its way", () => {
     expect(confirm({ pending: true })).toContain("Starting");
-  });
-});
-
-describe("the picker in batch mode", () => {
-  const products = [{ id: "p1", title: "Mug" }];
-  const view = (over: Partial<Parameters<typeof ProductPickerView>[0]> = {}) =>
-    renderToStaticMarkup(<ProductPickerView status="ready" products={products} selected={["p1"]} query="" onQuery={noop} onToggle={noop} onRetry={noop} batch max={60} {...over} />);
-  it("counts '{n} chosen' with no 'of 3'", () => {
-    expect(view()).toContain("1 chosen");
-    expect(view()).not.toContain("of 3");
-  });
-  it("says the cap in its own words when the next tick is refused", () => {
-    expect(view({ overLimit: true })).toContain("You can pick up to 60 at once.");
   });
 });

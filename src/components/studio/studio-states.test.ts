@@ -32,7 +32,7 @@ describe("every charged action", () => {
 
 describe("the screens that spend read the tone before they speak", () => {
   const read = (rel: string) => readFileSync(join(process.cwd(), "src/components/studio", rel), "utf8");
-  it.each(["brief-screen.tsx", "one-more.tsx", "creative-workspace.tsx", "make-final.tsx"])("%s turns not_released into the coming-soon state, not a toast", (file) => {
+  it.each(["brief-screen.tsx", "one-more.tsx", "creative-workspace.tsx", "make-final-sheet.tsx"])("%s turns not_released into the coming-soon state, not a toast", (file) => {
     const src = read(file);
     expect(src).toContain("not_released");
     // a charged call's error handler must not toast the refusal text of a not-released answer

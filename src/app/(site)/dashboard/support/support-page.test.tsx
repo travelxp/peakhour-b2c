@@ -49,8 +49,14 @@ vi.mock("@/hooks/use-support-summary", async () => {
 });
 vi.mock("@/lib/api/support", async (orig) => ({ ...(await orig<typeof import("@/lib/api/support")>()), supportApi: h.api }));
 
+vi.mock("@/lib/api/support-look", () => ({
+  supportLookApi: { allowed: async () => ({ allowed: [] }), ticket: async () => ({ state: "none", ticketOpen: true, looks: [] }), answer: vi.fn() },
+}));
+
 const { default: SupportPage } = await import("./page");
 
+// the tick box measures itself, and jsdom has no ResizeObserver
+(globalThis as { ResizeObserver?: unknown }).ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} };
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const item = (o: Partial<Record<string, unknown>> = {}) => ({

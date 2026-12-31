@@ -18,10 +18,12 @@ export const SITE = {
    *  Override per-env with NEXT_PUBLIC_SITE_URL; defaults to production. */
   url: process.env.NEXT_PUBLIC_SITE_URL ?? "https://peakhour.ai",
   tagline: "The AI business platform for growing brands",
-  /** Date stamped on Terms, Privacy and Cookie Policy. Privacy §17 and Cookie §7
+  /** Date stamped on the Privacy and Cookie policies (the Terms have their own, below). Privacy §17 and Cookie §7
    *  define this as the signal of a material change, so bump it ONLY when one of
-   *  those three actually changes. */
-  legalLastUpdated: "November 3, 2026",
+   *  those actually changes. */
+  legalLastUpdated: "December 29, 2026",
+  /** The Terms alone (section 8.4, 2026-12-30): the Privacy and Cookie policies did not change that day. */
+  termsLastUpdated: "December 30, 2026",
   /** Separate stamp for the Data Deletion and Data Retention pages. They are
    *  informational, change on their own cadence, and the Data Deletion page is
    *  read by Meta app review — sharing `legalLastUpdated` made an unrelated
