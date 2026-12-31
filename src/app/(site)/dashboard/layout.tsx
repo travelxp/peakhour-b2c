@@ -4,6 +4,7 @@ import Link from "next/link";
 import dynamic from "next/dynamic";
 import { usePathname } from "next/navigation";
 import { useAuth } from "@/providers/auth-provider";
+import { SessionProviders } from "@/providers/session-providers";
 
 import {
   Sidebar,
@@ -93,7 +94,11 @@ export default function DashboardLayout({
 }: {
   children: React.ReactNode;
 }) {
-  return <DashboardShell>{children}</DashboardShell>;
+  return (
+    <SessionProviders>
+      <DashboardShell>{children}</DashboardShell>
+    </SessionProviders>
+  );
 }
 
 /**

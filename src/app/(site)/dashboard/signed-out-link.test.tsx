@@ -43,6 +43,8 @@ vi.mock("@/hooks/use-nav-intent", () => ({ useNavIntent: () => () => ({}) }));
 vi.mock("@/hooks/use-number-locale", () => ({ useNumberLocale: () => "en" }));
 vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => false }));
 
+vi.mock("@/providers/session-providers", () => ({ SessionProviders: pass }));
+
 const { default: DashboardLayout } = await import("./layout");
 const { default: VerifyPage } = await import("../auth/verify/page");
 

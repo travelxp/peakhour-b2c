@@ -9,10 +9,8 @@ import { getPage } from "@/lib/seo/pages";
 import { API_BASE_URL } from "@/lib/api";
 import { DaylightBody } from "@/components/shared/daylight-body";
 import { ThemeProvider } from "@/providers/theme-provider";
-import { QueryProvider } from "@/providers/query-provider";
-import { AuthProvider } from "@/providers/auth-provider";
-import { TooltipProvider } from "@/components/ui/tooltip";
 import { WebVitalsReporter } from "@/components/shared/web-vitals-reporter";
+import { RootChunk } from "@/components/shared/root-chunk";
 import { Toaster } from "sonner";
 import "../globals.css";
 
@@ -118,19 +116,15 @@ export default async function SiteLayout({
       >
         {/* Real-user speed data: one beacon per page load, route pattern only. */}
         <WebVitalsReporter />
+        <RootChunk />
         <ThemeProvider nonce={nonce}>
-          <QueryProvider>
-            <AuthProvider>
-              <TooltipProvider>
-                {children}
-              </TooltipProvider>
-              {/* closeButton: some error toasts deliberately don't
-                  auto-dismiss (a support reference has to survive long
-                  enough to read), and sonner's only other dismissal is a
-                  pointer swipe — unusable by keyboard or AT. */}
-              <Toaster richColors closeButton position="bottom-right" />
-            </AuthProvider>
-          </QueryProvider>
+          {/* ★No sign-in or react-query here: the layouts that need them wrap themselves in SessionProviders (audit 2026-12-31). */}
+          {children}
+          {/* closeButton: some error toasts deliberately don't
+              auto-dismiss (a support reference has to survive long
+              enough to read), and sonner's only other dismissal is a
+              pointer swipe — unusable by keyboard or AT. */}
+          <Toaster richColors closeButton position="bottom-right" />
         </ThemeProvider>
       </DaylightBody>
     </html>

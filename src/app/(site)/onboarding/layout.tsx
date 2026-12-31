@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { SITE } from "@/lib/utils";
 import { PeakhourLogo } from "@/components/shared/peakhour-logo";
 import { SetupSteps } from "@/components/onboarding/setup-parts";
+import { SessionProviders } from "@/providers/session-providers";
 
 /**
  * Four-step onboarding shell, in the Console's look. No sidebar: the business does not exist yet, so there is nothing to go to.
@@ -16,6 +17,14 @@ import { SetupSteps } from "@/components/onboarding/setup-parts";
  * background pipeline finishes while the user can already use the app.
  */
 export default function OnboardingLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <SessionProviders>
+      <OnboardingShell>{children}</OnboardingShell>
+    </SessionProviders>
+  );
+}
+
+function OnboardingShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   return (
     <div className="min-h-screen bg-background supports-[min-height:100dvh]:min-h-dvh">

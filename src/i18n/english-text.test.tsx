@@ -6,8 +6,8 @@ import golden from "./__fixtures__/english-chrome.golden.json";
 import en from "../../messages/en.json";
 
 vi.mock("next/navigation", () => ({ usePathname: () => "/" }));
-vi.mock("@/providers/auth-provider", () => ({
-  useAuth: () => ({ user: null, isAuthenticated: false, isLoading: false, logout: () => {} }),
+vi.mock("@/providers/header-session", () => ({
+  useHeaderSession: () => ({ user: null, isAuthenticated: false, isLoading: false, logout: () => {} }),
 }));
 
 import { FooterView } from "@/components/shared/footer";

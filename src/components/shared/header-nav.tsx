@@ -3,7 +3,8 @@
 import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useAuth } from "@/providers/auth-provider";
+import { useHeaderSession } from "@/providers/header-session";
+import { Button } from "@/components/ui/button";
 import { PeakhourLogo } from "@/components/shared/peakhour-logo";
 import type { AuthUser } from "@/lib/auth";
 import { HOME_ROUTE } from "@/lib/nav-home";
@@ -101,7 +102,8 @@ export function HeaderNav({
   const isDashboard = pathname?.startsWith("/dashboard");
   const isOnboarding = pathname?.startsWith("/onboarding");
   const [menuOpen, setMenuOpen] = useState(false);
-  const { user, isAuthenticated, isLoading, isSessionUnknown, logout } = useAuth();
+  // ★The legal pages' header (`minimal`) shows nothing about the person, so it does not ask who they are.
+  const { user, isAuthenticated, isLoading, isSessionUnknown, logout, reconnecting, retrying, retry } = useHeaderSession(!minimal);
   const signedIn = !isLoading && isAuthenticated && user ? user : null;
   // ★No "Sign in" first and avatar later (owner, 2026-12-28: the menu flickered on auto sign-in). Until /me answers, a
   // visitor with a session cookie keeps the account button; only a real "signed out" answer swaps it.
@@ -278,6 +280,16 @@ export function HeaderNav({
               )}
             </div>
           </nav>
+        </div>
+      )}
+
+      {/* The same notice AuthProvider shows in the app. These strings are in English there too. */}
+      {reconnecting && (
+        <div role="status" className="fixed bottom-4 left-4 z-50 flex items-center gap-3 rounded-md border bg-background px-3 py-2 text-sm shadow-md">
+          <span className="text-muted-foreground">Reconnecting to Peakhour...</span>
+          <Button size="sm" variant="outline" onClick={retry} disabled={retrying}>
+            Retry
+          </Button>
         </div>
       )}
     </header>
