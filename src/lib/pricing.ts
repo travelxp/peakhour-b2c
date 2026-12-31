@@ -26,6 +26,7 @@
  */
 
 import { unstable_cache as cache } from "next/cache";
+import { SERVER_READ_TIMEOUT_MS } from "@/lib/server-read-timeout";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "";
 
@@ -124,21 +125,19 @@ export interface PricingResponse {
  * Cache key includes the country so an IN visitor and a US visitor
  * don't share each other's pricing.
  */
-async function fetchPricing(country: string): Promise<PricingResponse | null> {
-  if (!API_URL) return null;
-  try {
-    const res = await fetch(
-      `${API_URL}/v1/platform/pricing?country=${encodeURIComponent(country)}`,
-      { next: { revalidate: 300, tags: ["platform-pricing"] } },
-    );
-    if (!res.ok) return null;
-    const json = (await res.json()) as { ok?: boolean; data?: PricingResponse };
-    if (!json.ok || !json.data) return null;
-    // Normalise: API before this PR omits `products` — default to empty array.
-    return { ...json.data, products: json.data.products ?? [] };
-  } catch {
-    return null;
-  }
+async function fetchPricingOrThrow(country: string): Promise<PricingResponse> {
+  // ★THROWS on any failure, as `lib/catalog` does (2026-12-31 audit): returning
+  // null here let the cache below keep one bad response, and the page had no
+  // prices for 5 minutes.
+  const res = await fetch(
+    `${API_URL}/v1/platform/pricing?country=${encodeURIComponent(country)}`,
+    { next: { revalidate: 300, tags: ["platform-pricing"] }, signal: AbortSignal.timeout(SERVER_READ_TIMEOUT_MS) },
+  );
+  if (!res.ok) throw new Error(`pricing ${res.status}`);
+  const json = (await res.json()) as { ok?: boolean; data?: PricingResponse };
+  if (!json.ok || !json.data) throw new Error("pricing malformed response");
+  // Normalise: API before this PR omits `products` — default to empty array.
+  return { ...json.data, products: json.data.products ?? [] };
 }
 
 /** The visitor's country for a pricing read: the edge geo header when it is a
@@ -258,13 +257,24 @@ export function marketSelection(p: PricingEntry, country: string): string {
   return eurozone && !PRICE_MARKETS.some((m) => m.code === country) ? "DE" : country;
 }
 
-export const getPricing = cache(
-  fetchPricing,
+const getCachedPricing = cache(
+  fetchPricingOrThrow,
   ["platform-pricing"],
   // Tag-based revalidate — pricing surfaces use this so a future
   // /v1/cms/plans supersede can invalidate via revalidateTag().
   { revalidate: 300, tags: ["platform-pricing"] },
 );
+
+/** The country's prices, or `null` when they could not be read. Only a good
+ *  response is cached, so the next request after a failure reads again. */
+export async function getPricing(country: string): Promise<PricingResponse | null> {
+  if (!API_URL) return null;
+  try {
+    return await getCachedPricing(country);
+  } catch {
+    return null;
+  }
+}
 
 /**
  * Format a pricing entry as "₹3,499" or "$49" — leans on the entry's

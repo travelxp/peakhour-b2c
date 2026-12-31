@@ -20,6 +20,7 @@
 
 import { unstable_cache as cache } from "next/cache";
 import { trialCtaLabel } from "./trial-copy";
+import { SERVER_READ_TIMEOUT_MS } from "./server-read-timeout";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "";
 
@@ -86,6 +87,7 @@ export interface ResolvedCatalog {
 async function fetchCatalogOrThrow(): Promise<ResolvedCatalog> {
   const res = await fetch(`${API_URL}/v1/platform/catalog`, {
     next: { revalidate: 120, tags: ["platform-catalog"] },
+    signal: AbortSignal.timeout(SERVER_READ_TIMEOUT_MS),
   });
   if (!res.ok) throw new Error(`catalog ${res.status}`);
   const json = (await res.json()) as { ok?: boolean; data?: ResolvedCatalog };

@@ -9,6 +9,9 @@
  * *page* is SSR'd per request; this fetch's data cache is the ISR-equivalent.
  */
 
+import { cache } from "react";
+import { SERVER_READ_TIMEOUT_MS } from "@/lib/server-read-timeout";
+
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "";
 const REVALIDATE_SECONDS = 300;
 
@@ -130,8 +133,11 @@ function withHost(url: string, host?: string): string {
  * Fetch a published page by slug (path may be multi-segment) + locale, for the
  * given visitor `host`. Returns null when unconfigured, 404 (no published page),
  * or on any error — the caller renders notFound().
+ *
+ * ★`cache()`: generateMetadata and the page both ask. Next stops sharing a fetch
+ * between them once it carries a `signal`, so the sharing is done here.
  */
-export async function getMarketingPage(
+export const getMarketingPage = cache(async function getMarketingPage(
   slug: string,
   locale = "en",
   host?: string,
@@ -151,6 +157,7 @@ export async function getMarketingPage(
           revalidate: REVALIDATE_SECONDS,
           tags: ["mkt-pages", `mkt-page:${slug}`],
         },
+        signal: AbortSignal.timeout(SERVER_READ_TIMEOUT_MS),
       },
     );
     if (!res.ok) return null;
@@ -160,7 +167,7 @@ export async function getMarketingPage(
   } catch {
     return null;
   }
-}
+});
 
 /** Published pages for the sitemap (for the given visitor `host`); [] on any
  *  failure (sitemap degrades to the code routes). */
@@ -171,6 +178,7 @@ export async function getMarketingSitemapEntries(
   try {
     const res = await fetch(withHost(`${API_URL}/v1/marketing/pages`, host), {
       next: { revalidate: REVALIDATE_SECONDS, tags: ["mkt-pages"] },
+      signal: AbortSignal.timeout(SERVER_READ_TIMEOUT_MS),
     });
     if (!res.ok) return [];
     const json = (await res.json()) as { ok?: boolean; data?: { pages?: MarketingSitemapEntry[] } };
