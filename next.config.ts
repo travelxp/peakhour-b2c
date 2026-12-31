@@ -17,8 +17,8 @@ export const nextConfig: NextConfig = {
   async headers() {
     return [
       { source: "/share/:path*", headers: [{ key: "Referrer-Policy", value: "no-referrer" }] },
-      // Off Production, noindex on EVERY path. The middleware sets it too, but its matcher skips dotted
-      // paths (/robots.txt, /sitemap.xml, any file), and for a file a header is the only way to say noindex.
+      // Off Production, noindex on EVERY path. The middleware sets it too, but its matcher skips the static
+      // files (/robots.txt, /sitemap.xml, public/), and for a file a header is the only way to say noindex.
       // Evaluated at build, where VERCEL_ENV is the deployment's own.
       ...(isIndexableDeployment()
         ? []

@@ -248,5 +248,15 @@ export const config = {
   // No `missing` exclusions — the gate must see prefetch/rsc/next-action
   // requests too (so a crafted RSC request can't pull a gated route). The
   // middleware skips the nonce/CSP work for those internally.
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|.*\\..*).*)"],
+  //
+  // ★Only files this app really serves are skipped, each by where it lives. It used to skip EVERY path with a dot (audit
+  // 2026-12-31), so a page like /dashboard/strategist/x.y had no CSP, no gate and kept a caller's x-ph-* headers.
+  // ★A new file in public/, or a new dotted route, needs a line here or the coming-soon gate 404s it; middleware-matcher.test.ts
+  // fails until it has one. Next reads this statically, so it stays one literal.
+  //   platform  _next/static, _next/image, any dotted _next or _vercel file, .well-known/
+  //   public/   brand/, brands/, concept/, email/ (by file type), peakhour-icon.svg, peakhour-logo.png
+  //   src/app   favicon.ico, icon.svg, apple-icon.svg, robots.txt, sitemap.xml, sitemaps/*.xml, og/*.png, review-manifest.json
+  matcher: [
+    "/((?!_next/static|_next/image|(?:_next|_vercel)/.*\\.|\\.well-known/|(?:brand|brands|concept|email)/.*\\.(?:svg|png|jpg|webp|woff2)$|sitemaps/[^/]*\\.xml$|og/[^/]*\\.png$|(?:favicon\\.ico|icon\\.svg|apple-icon\\.svg|peakhour-icon\\.svg|peakhour-logo\\.png|robots\\.txt|sitemap\\.xml|review-manifest\\.json)$).*)",
+  ],
 };

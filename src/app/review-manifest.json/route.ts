@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
  * /review-manifest.json: the committed review manifest (docs/seo/review-manifest.json) for the CMS approval screen
  * (peakhour-api reads it off dev). Dev and previews only: Production answers 404, by the same check the draft pages use
  * (isProductionDeployment), so the draft and review pages and their sources are never published by it. It is not in the
- * sitemap (the sitemap lists registry pages only), and the path has a dot, so the middleware matcher skips it and the
+ * sitemap (the sitemap lists registry pages only), and the middleware matcher names this path, so the
  * coming-soon gate does not stand in front of it.
  *
  * The committed file's approvals are as they stood when it was generated, so the live ones from approvals.ts are laid over it.
