@@ -13,7 +13,8 @@ import { recordFailedRequest } from "@/lib/last-error";
  * attempts and five mistypes locked a reviewer's credential mid-certification.
  */
 function skipsAuthRetry(path: string): boolean {
-  return path.includes("/auth/refresh") || path.includes("/auth/test-login");
+  // `/auth/logout` needs no session, so a 401 there is never an expired token: renewing one in order to sign out is wrong.
+  return path.includes("/auth/refresh") || path.includes("/auth/test-login") || path.includes("/auth/logout");
 }
 
 /** The api's refusal of a write from a viewer session (`viewerReadOnly`). Matched on its opening words so a copy change to the tail does not break the retry. */

@@ -28,6 +28,7 @@ import { ME_KEY, broadcastScopeChange, fetchMe, primeMe, resetEarlyMe, SCOPE_CHA
 import { getSession, resetSessionStore, writeSession, SIGNED_IN_MARK } from "@/lib/session-store";
 import { HeaderNav } from "@/components/shared/header-nav";
 import { resetSupportLook } from "@/lib/support-look";
+import { endSession } from "@/lib/session-read";
 import { QueryProvider, getQueryClient, resetQueryClient } from "./query-provider";
 
 const ME = {
@@ -73,7 +74,7 @@ const fakeFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => 
     await gate;
   }
   if (session === "down") return reply(500, { ok: false, error: { code: "X", message: "x" } });
-  if (path === "/v1/auth/logout" && logoutStatus !== 200) return reply(logoutStatus, { ok: false, error: { code: "X", message: "x" } });
+  if (path === "/v1/auth/logout" && logoutStatus !== 200) return reply(logoutStatus, { ok: false, error: { code: logoutStatus === 401 ? "UNAUTHORIZED" : "X", message: "x" } });
   if (path === "/v1/auth/logout") return reply(200, { ok: true, data: {} });
   if (path === "/v1/auth/me" && session === "in") return reply(200, { ok: true, data: ME });
   return reply(401, { ok: false, error: { code: "UNAUTHORIZED", message: "no" } });
@@ -407,6 +408,30 @@ describe("a sign-out the api did not do", () => {
     await tabComesBack();
     await settle();
     expect(calls.slice(before)).toEqual(["GET /v1/auth/me"]);
+  });
+
+  it("two presses are one request", async () => {
+    await show(header());
+    logoutStatus = 500;
+    const before = calls.length;
+    await act(async () => {
+      const first = endSession();
+      expect(endSession()).toBe(first);
+      await first;
+    });
+    expect(calls.slice(before)).toEqual(["POST /v1/auth/logout", "GET /v1/auth/me"]);
+    expect(toastError).toHaveBeenCalledTimes(1);
+  });
+
+  it("is signed out, with no error, when the answer was lost but /me says so", async () => {
+    await show(header());
+    logoutStatus = 502;
+    session = "out";
+    await signOut();
+    expect(push).toHaveBeenCalledWith("/auth");
+    expect(userMenu()).toBeNull();
+    expect(localStorage.getItem(SIGNED_IN_MARK)).toBeNull();
+    expect(toastError).not.toHaveBeenCalled();
   });
 
   it("is signed out all the same when the api says the session is already over", async () => {

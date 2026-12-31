@@ -16,7 +16,7 @@ import {
 } from "./auth-session";
 import { toast } from "sonner";
 import { logout as apiLogout } from "./auth";
-import { abortScopeChange, beginScopeChange, clearAllPlanStashes } from "./plan-stash";
+import { beginScopeChange, clearAllPlanStashes } from "./plan-stash";
 import {
   SIGNED_IN_MARK,
   appOwnsSession,
@@ -124,24 +124,30 @@ export function wantSession(hinted: boolean): () => void {
   };
 }
 
-/** Sign out from a public page. The same order as AuthProvider's logout. */
-export async function endSession(): Promise<"signed-out" | "look-ended" | "failed"> {
+let leaving: ReturnType<typeof signOut> | null = null;
+
+/** Sign out from a public page. One at a time: a second press gets the first one's answer. */
+export function endSession(): ReturnType<typeof signOut> {
+  return (leaving ??= signOut().finally(() => (leaving = null)));
+}
+
+/** The same order as AuthProvider's logout. */
+async function signOut(): Promise<"signed-out" | "look-ended" | "failed"> {
   // a look has no session to sign out of, and the staff member's own one in other tabs stays
   if (isLooking()) {
     await (await import("./support-look-run")).endLook();
     return "look-ended";
   }
-  const scope = beginScopeChange();
   try {
     await apiLogout();
   } catch {
     // The cookie is still live, so nothing here may say "signed out" (review of #1223): the person stays shown, the hints stay,
     // and the answer is marked old so that the next check asks.
-    abortScopeChange(scope);
     setSession({ ...getSession(), at: 0 });
     toast.error("Couldn't sign out. Please try again.");
     return "failed";
   }
+  beginScopeChange(); // only now: until the api confirms, an open page may still save or stash its edits
   broadcastScopeChange();
   clearAllPlanStashes();
   noteSessionLikely(false);

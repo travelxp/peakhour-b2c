@@ -15,10 +15,13 @@ const h = vi.hoisted(() => ({
   sent: [] as Array<{ channelSettings?: unknown; updatedAt?: string; budget?: number; name?: string }>,
   refuse: 0,
   user: "u1",
+  logout: undefined as undefined | (() => Promise<void>),
 }));
 
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: () => {}, replace: () => {} }), useSearchParams: () => new URLSearchParams("draft=p1") }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: () => {}, replace: () => {} }), usePathname: () => "/dashboard", useSearchParams: () => new URLSearchParams("draft=p1") }));
 vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ user: { _id: h.user }, business: { _id: "b1" }, org: { _id: "o1", currency: "INR" }, orgs: [{ _id: "o1", role: "owner" }] }) }));
+// The app's real sign-out runs in one test below; only its request is a stand-in.
+vi.mock("@/lib/auth", async (orig) => ({ ...(await orig<typeof import("@/lib/auth")>()), getMe: () => new Promise(() => {}), logout: () => h.logout!() }));
 vi.mock("@/hooks/use-can-spend", () => ({ useCanSpend: () => true }));
 vi.mock("./use-plan-context", () => ({ usePlanContext: () => ({ connections: { meta: "connected" }, connectionsLoading: false, connectionsError: false, refetchConnections: () => undefined, currency: "INR", money: (n: number) => `Rs ${n}` }) }));
 vi.mock("./use-plan-drafts", () => ({
@@ -417,5 +420,45 @@ describe("the plan page when a save is refused as PLAN_CHANGED", () => {
     await act(async () => { (document.querySelector("[data-testid=edit]") as HTMLElement).click(); });
     await act(async () => { await vi.advanceTimersByTimeAsync(900); });
     expect(h.sent[0]!.updatedAt).toBe("2026-12-05T01:00:00Z");
+  });
+});
+
+describe("leaving the plan page while a sign-out is out (review of #1224)", () => {
+  it("★still saves, keeps what could not be saved when the sign-out then fails, and the next visit saves too", async () => {
+    const { AuthProvider, useAuth } = await vi.importActual<typeof import("@/providers/auth-provider")>("@/providers/auth-provider");
+    const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query");
+    let auth!: ReturnType<typeof useAuth>;
+    function Grab() {
+      const value = useAuth();
+      React.useEffect(() => { auth = value; });
+      return null;
+    }
+    const app = createRoot(document.createElement("div"));
+    await act(async () => { app.render(<QueryClientProvider client={new QueryClient()}><AuthProvider><Grab /></AuthProvider></QueryClientProvider>); });
+    const mountPage = async () => { const host = document.createElement("div"); document.body.append(host); root = createRoot(host); await act(async () => { root!.render(<PlanScreen />); }); };
+    let fail!: () => void;
+    h.logout = () => new Promise<void>((_, no) => (fail = () => no(new Error("no"))));
+    sessionStorage.clear();
+    h.sent = []; h.refuse = 0; h.user = "u1";
+    h.plan = { ...base(), updatedAt: "2026-12-05T01:00:00Z", channelSettings: {} };
+    const update = vi.spyOn(planApi, "update").mockRejectedValue(new ApiError("INTERNAL", "down", 503));
+    update.mockClear();
+    vi.useFakeTimers();
+    await mountPage();
+    await act(async () => { (document.querySelector("[data-testid=edit]") as HTMLElement).click(); });
+    let leaving!: Promise<void>[];
+    await act(async () => { leaving = [auth.logout(), auth.logout()]; });
+    await act(async () => { root!.unmount(); await Promise.resolve(); }); // navigates away while the request is out
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(update.mock.calls[0]![0]).toMatchObject({ budget: 777 });
+    expect(stashed()).not.toBeNull();
+    await act(async () => { fail(); await Promise.all(leaving); });
+    expect(stashed()).not.toBeNull();
+    update.mockClear();
+    await mountPage();
+    await act(async () => { (document.querySelector("[data-testid=edit]") as HTMLElement).click(); });
+    await act(async () => { root!.unmount(); await Promise.resolve(); });
+    expect(update).toHaveBeenCalledTimes(1);
+    act(() => app.unmount());
   });
 });

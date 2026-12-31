@@ -323,7 +323,29 @@ describe("AuthProvider", () => {
     expect(qc.getQueryData(["jobs"])).toBe("theirs");
     expect(sessionStorage.getItem("plan-unsaved:u1:o1:b1:p1#v")).toBe("{}");
     expect(scopeEpoch()).toBe(before); // an open plan page still saves
-    expect(qc.getQueryState(["me"])?.isInvalidated).toBe(true);
+  });
+
+  // Review of #1224: the scope is not left until the api confirms, and two presses are one request.
+  it("two presses are one sign-out, and the scope is left only once the api has confirmed it", async () => {
+    getMeMock.mockResolvedValue(meOf(BIZ));
+    await mount();
+    await flush();
+    const before = scopeEpoch();
+    let answer!: (ok: boolean) => void;
+    vi.mocked(logoutApi).mockReset().mockImplementation(() => new Promise<void>((done, fail) => { answer = (ok) => (ok ? done() : fail(new Error("no"))); }));
+    toastError.mockReset();
+    push.mockReset();
+    let both!: Promise<unknown>;
+    await act(async () => { both = Promise.all([seen.logout(), seen.logout()]); });
+    expect(logoutApi).toHaveBeenCalledTimes(1);
+    expect(scopeEpoch()).toBe(before);
+    await act(async () => { answer(false); await both; });
+    expect(toastError).toHaveBeenCalledTimes(1);
+    expect(scopeEpoch()).toBe(before);
+    await act(async () => { const next = seen.logout(); await Promise.resolve(); answer(true); await next; }); // the next press asks again
+    expect(logoutApi).toHaveBeenCalledTimes(2);
+    expect(scopeEpoch()).not.toBe(before);
+    expect(push.mock.calls).toEqual([["/auth"]]);
   });
 
   describe("unsaved plan edits do not outlive the person or the workspace (FUP)", () => {

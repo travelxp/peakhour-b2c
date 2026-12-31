@@ -218,20 +218,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     queryClient,
   ]);
 
-  const logout = useCallback(async (to?: string) => {
+  const leaving = useRef<Promise<void> | null>(null);
+  const signOut = useCallback(async (to?: string) => {
     // a look has no session to sign out of, and the staff member's own one in other tabs stays
     if (isLooking()) return (await import("@/lib/support-look-run")).endLook();
-    const scope = beginScopeChange(); // plan pages still open neither send nor stash from here on
     try {
       await apiLogout();
     } catch {
-      // ★The cookie is still live, so nothing here may act signed out (review of #1223, 2026-12-31): the person stays where they
-      // are and is told, and the next check asks /me in case the api did do it and only the answer was lost.
-      abortScopeChange(scope);
-      void queryClient.invalidateQueries({ queryKey: ME_KEY, refetchType: "none" });
+      // ★The cookie may still be live, so nothing here may act signed out (review of #1223, 2026-12-31): the person stays where
+      // they are and is told. lib/auth has already asked /me, so a sign-out whose answer was only lost does not come here.
       toast.error("Couldn't sign out. Please try again.");
       return;
     }
+    // ★Only now that the api has confirmed it (review of #1224): from here plan pages still open neither send nor stash. While
+    // the request is out they still do, so leaving one loses nothing if the sign-out then fails; a stash made meanwhile is
+    // cleared below, and a save sent meanwhile is the same person's, in the same workspace.
+    beginScopeChange();
     broadcastScopeChange(); // the other tabs are signed out too (the cookie is shared)
     // Drop the scoped caches and answer "signed out" in the me query itself --
     // clear() would also drop the me query its observer is still holding.
@@ -246,6 +248,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     autoResolveAttempted.current = false;
     router.push(typeof to === "string" ? to : "/auth");
   }, [router, queryClient]);
+  // One at a time: a second press while one is out gets the first one's answer.
+  const logout = useCallback(
+    (to?: string) => (leaving.current ??= signOut(to).finally(() => (leaving.current = null))),
+    [signOut]
+  );
 
   // Cache scope: most queries (jobs, content stats, integrations, …) are
   // implicitly scoped to the active org/business via the auth cookie. When
