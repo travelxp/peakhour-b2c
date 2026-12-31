@@ -1,5 +1,5 @@
 // The server reads behind the public pages (2026-12-31 audit): a failed read is
-// never cached, a slow one is given up, prices are held after two in a row, a good
+// never cached, a slow one is given up, a good
 // one is cached as before, and a CMS read that fails is never a missing page.
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -29,7 +29,7 @@ const hung = (_url: string, init?: RequestInit) =>
   });
 
 type Failure = [string, () => Promise<Response>];
-/** A failed read. For prices, packs and the catalog, two in a row leave the API alone. */
+/** A failed read. */
 const outages: Failure[] = [
   ["a 503", async () => json({ ok: false }, 503)],
   ["a 500", async () => json({ ok: false }, 500)],
@@ -120,38 +120,13 @@ async function givesUpAt(limit: number, read: () => Promise<unknown>) {
 describe.each(cached)("$name", ({ read, url, good }) => {
   const answers = async () => json({ ok: true, data: good });
 
-  it.each(outages)("returns null on %s; two in a row hold 20 s, then the api is asked", async (_label, fail) => {
-    vi.useFakeTimers({ toFake: ["Date"] });
+  it.each([...outages, unreadable])("returns null on %s, and the next request asks again", async (_label, fail) => {
     const fetchMock = vi.fn().mockImplementationOnce(fail).mockImplementationOnce(fail).mockImplementation(answers);
     vi.stubGlobal("fetch", fetchMock);
     await expect(read()).resolves.toBeNull();
     await expect(read()).resolves.toBeNull();
-    vi.advanceTimersByTime(19_999);
-    await expect(read()).resolves.toBeNull();
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-    vi.advanceTimersByTime(1);
     await expect(read()).resolves.toEqual(good);
     expect(fetchMock).toHaveBeenCalledTimes(3);
-  });
-
-  it.each([...outages, unreadable])("holds nothing after one %s", async (_label, fail) => {
-    const fetchMock = vi.fn().mockImplementationOnce(fail).mockImplementation(answers);
-    vi.stubGlobal("fetch", fetchMock);
-    await expect(read()).resolves.toBeNull();
-    await expect(read()).resolves.toEqual(good);
-  });
-
-  it("serves a value another instance cached, even while holding", async () => {
-    const fetchMock = vi.fn(async () => json({ ok: false }, 503));
-    vi.stubGlobal("fetch", fetchMock);
-    await expect(read()).resolves.toBeNull();
-    await expect(read()).resolves.toBeNull();
-    const [parts, args] = url.includes("catalog")
-      ? [["platform-catalog"], []]
-      : [[url.includes("pricing") ? "platform-pricing" : "platform-peaks"], ["IN"]];
-    shared.set(JSON.stringify([parts, args]), good);
-    await expect(read()).resolves.toEqual(good);
-    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it("keeps a good response", async () => {
@@ -160,7 +135,8 @@ describe.each(cached)("$name", ({ read, url, good }) => {
     await read();
     await expect(read()).resolves.toEqual(good);
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(fetchMock).toHaveBeenCalledWith(url, expect.anything());
+    // ★No fetch-level cache under unstable_cache: Next would refetch a stale entry without the signal.
+    expect(fetchMock).toHaveBeenCalledWith(url, { cache: "no-store", signal: expect.any(AbortSignal) });
   });
 
   it("gives up after 5 s and answers null", async () => {
@@ -175,108 +151,11 @@ describe.each(cached)("$name", ({ read, url, good }) => {
       getCacheForType: (make: () => unknown) => perRequest.get(make) ?? perRequest.set(make, make()).get(make),
     };
     vi.doMock("react", () => react);
-    // Fails, so neither the data cache nor the hold can be what shares it.
+    // Fails, so the data cache cannot be what shares it.
     const fetchMock = vi.fn(async () => json({ ok: false }, 503));
     vi.stubGlobal("fetch", fetchMock);
     await Promise.all([read(), read()]);
     expect(fetchMock).toHaveBeenCalledTimes(1);
-  });
-});
-
-describe("failure hold", () => {
-  const down = () => Promise.reject(new ApiReadError("x", 503));
-  const up = async () => "ok";
-  let ApiReadError: typeof import("./failure-hold").ApiReadError;
-  let guard: ReturnType<typeof import("./failure-hold").createFailureHold>;
-  const ask = (load: () => Promise<string> = up) => guard("k", load);
-  beforeEach(async () => {
-    const hold = await import("./failure-hold");
-    ApiReadError = hold.ApiReadError;
-    guard = hold.createFailureHold(5_000);
-    vi.useFakeTimers({ toFake: ["Date"] });
-  });
-
-  it("one failure then a success holds nothing, and the count starts again", async () => {
-    await expect(ask(down)).rejects.toThrow("503");
-    await expect(ask()).resolves.toBe("ok");
-    await expect(ask(down)).rejects.toThrow("503");
-    await expect(ask()).resolves.toBe("ok");
-  });
-
-  it("two in a row hold for 20 s; a failure when it ends holds again at once", async () => {
-    await expect(ask(down)).rejects.toThrow("503");
-    await expect(ask(down)).rejects.toThrow("503");
-    await expect(ask()).rejects.toThrow("held");
-    await expect(guard("other", up)).resolves.toBe("ok");
-    vi.advanceTimersByTime(20_000);
-    await expect(ask(down)).rejects.toThrow("503");
-    await expect(ask()).rejects.toThrow("held");
-  });
-
-  it.each([400, 404, 410, 414])("a %s between two failures resets the count", async (status) => {
-    await expect(ask(down)).rejects.toThrow("503");
-    await expect(ask(() => Promise.reject(new ApiReadError("x", status)))).rejects.toThrow(String(status));
-    await expect(ask(down)).rejects.toThrow("503");
-    await expect(ask()).resolves.toBe("ok");
-  });
-
-  /** A read that fails when the test says so. */
-  function pending() {
-    let fail!: (e: Error) => void;
-    let pass!: (v: string) => void;
-    let calls = 0;
-    const load = () =>
-      new Promise<string>((resolve, reject) => {
-        calls++;
-        pass = resolve;
-        fail = reject;
-      });
-    return { load, fail: () => fail(new ApiReadError("x", 503)), pass: () => pass("ok"), calls: () => calls };
-  }
-
-  it("reads that were in flight together are one failure, not two in a row", async () => {
-    const a = pending();
-    const b = pending();
-    const first = ask(a.load);
-    const second = ask(b.load);
-    a.fail();
-    await expect(first).rejects.toThrow("503");
-    b.fail();
-    await expect(second).rejects.toThrow("503");
-    await expect(ask()).resolves.toBe("ok");
-  });
-
-  it("after a hold ONE read probes and the others stay held until it settles", async () => {
-    await expect(ask(down)).rejects.toThrow("503");
-    await expect(ask(down)).rejects.toThrow("503");
-    vi.advanceTimersByTime(20_000);
-    const probe = pending();
-    const first = ask(probe.load);
-    vi.advanceTimersByTime(5_000); // as long as the probe can take
-    await expect(ask()).rejects.toThrow("held");
-    probe.fail();
-    await expect(first).rejects.toThrow("503");
-    vi.advanceTimersByTime(19_999);
-    await expect(ask()).rejects.toThrow("held");
-    vi.advanceTimersByTime(1);
-    const good = pending();
-    const second = ask(good.load);
-    await expect(ask()).rejects.toThrow("held");
-    good.pass();
-    await expect(second).resolves.toBe("ok");
-    await expect(ask()).resolves.toBe("ok");
-    await expect(ask(down)).rejects.toThrow("503"); // the count started again
-    await expect(ask()).resolves.toBe("ok");
-  });
-
-  it("a slow read that fails after a success is not one in a row", async () => {
-    let fail!: (e: Error) => void;
-    const slow = ask(() => new Promise<string>((_r, reject) => (fail = reject)));
-    await expect(ask()).resolves.toBe("ok");
-    fail(new TypeError("late"));
-    await expect(slow).rejects.toThrow("late");
-    await expect(ask(down)).rejects.toThrow("503");
-    await expect(ask()).resolves.toBe("ok");
   });
 });
 
@@ -307,21 +186,22 @@ describe("a CMS page read", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
-  it.each(["wp-login.php", ".env", "guides/x.json", "a", "x".repeat(161), "Guides/X", "a//b", "a-/b", "a b", "%2e%2e"])(
-    "does not ask the api about %j",
+  it.each(["", ".", "..", "a/../b", "guides/.", "a\nb", "x".repeat(513)])("does not ask the api about %j", async (slug) => {
+    const fetchMock = vi.fn(async () => json({ ok: false }, 503));
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(page(slug)()).resolves.toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  // A row saved before the validator existed is still served: the API matches it exactly.
+  it.each(["ab", "for/fashion-apparel/owner-1", "Guides/Old_Page", "guides/v2.0", "x".repeat(200)])(
+    "asks about the slug %j",
     async (slug) => {
-      const fetchMock = vi.fn(async () => json({ ok: false }, 503));
+      const fetchMock = vi.fn(async () => json({ ok: true, data: { slug } }));
       vi.stubGlobal("fetch", fetchMock);
-      await expect(page(slug)()).resolves.toBeNull();
-      expect(fetchMock).not.toHaveBeenCalled();
+      await expect(page(slug)()).resolves.toEqual({ slug });
     },
   );
-
-  it.each(["ab", "for/fashion-apparel/owner-1", "x".repeat(160)])("asks about the slug %j", async (slug) => {
-    const fetchMock = vi.fn(async () => json({ ok: true, data: { slug } }));
-    vi.stubGlobal("fetch", fetchMock);
-    await expect(page(slug)()).resolves.toEqual({ slug });
-  });
 
   it("the sitemap read treats a 4xx as a failure, not an empty list", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => json({ ok: false }, 404)));
@@ -340,6 +220,22 @@ describe("sitemaps while the CMS read fails", () => {
     await expect(GET(new Request("http://x"), { params: Promise.resolve({ name: "cms.xml" }) })).rejects.toThrow("503");
     const { sitemapIndexNames } = await import("./seo/sitemap");
     await expect(sitemapIndexNames()).resolves.toEqual(["core", "shopify", "features", "integrations", "cms"]);
+  });
+});
+
+describe("the sitemap index while the CMS read is slow", () => {
+  it("waits 2 s, then lists cms.xml", async () => {
+    vi.stubEnv("VERCEL_ENV", "production");
+    vi.stubEnv("COMING_SOON", "false");
+    vi.stubGlobal("fetch", vi.fn(hung));
+    const { sitemapIndexNames } = await import("./seo/sitemap");
+    vi.useFakeTimers();
+    let names: string[] | undefined;
+    void sitemapIndexNames().then((n) => (names = n));
+    await vi.advanceTimersByTimeAsync(1_999);
+    expect(names).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(names).toContain("cms");
   });
 });
 

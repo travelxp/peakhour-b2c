@@ -92,19 +92,31 @@ export async function sitemapEntries(name: SitemapName, env: Env = process.env):
   });
 }
 
+/** How long the index waits to learn whether the CMS has pages. It only decides whether to list cms.xml. */
+const CMS_LISTING_TIMEOUT_MS = 2_000;
+
+/** Whether cms.xml is listed. ★A slow or failed read keeps it listed (the file answers for itself). */
+async function listsCms(env: Env): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const tooSlow = new Promise<boolean>((resolve) => {
+    timer = setTimeout(() => resolve(true), CMS_LISTING_TIMEOUT_MS);
+  });
+  try {
+    return await Promise.race([sitemapEntries("cms", env).then((entries) => entries.length > 0), tooSlow]);
+  } catch (err) {
+    console.warn("[sitemap] CMS pages could not be read", err);
+    return true;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** The names the index lists: the non-empty ones, so a crawler is never sent to an empty file. */
 export async function sitemapIndexNames(env: Env = process.env): Promise<SitemapName[]> {
   const listed = await Promise.all(
-    SITEMAP_NAMES.map(async (name) => {
-      try {
-        return (await sitemapEntries(name, env)).length > 0;
-      } catch (err) {
-        if (name !== "cms") throw err;
-        // ★A failed CMS read keeps cms.xml listed (it answers 5xx itself) and never takes the other sitemaps down.
-        console.warn("[sitemap] CMS pages could not be read", err);
-        return true;
-      }
-    }),
+    SITEMAP_NAMES.map(async (name) =>
+      name === "cms" ? listsCms(env) : (await sitemapEntries(name, env)).length > 0,
+    ),
   );
   return SITEMAP_NAMES.filter((_, i) => listed[i]);
 }

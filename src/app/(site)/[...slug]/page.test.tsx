@@ -1,3 +1,4 @@
+import { existsSync, readFileSync } from "node:fs";
 // One visit reads a CMS page once, even across the second render Next runs for an
 // error response (2026-12-31): a second read was a second wait and a second call.
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -32,4 +33,12 @@ describe("a CMS page that cannot be read", () => {
     await expect(MarketingCatchAll({ params })).rejects.toThrow();
     expect(h.read).toHaveBeenCalledTimes(2);
   });
+});
+
+// error.tsx: a boundary above the page would send 200 before a failed read is known.
+it("has no loading boundary above it", () => {
+  for (const dir of ["src/app/(site)", "src/app/(site)/[...slug]"]) {
+    for (const file of ["loading.tsx", "template.tsx"]) expect(existsSync(`${dir}/${file}`)).toBe(false);
+  }
+  expect(readFileSync("src/app/(site)/layout.tsx", "utf8")).not.toContain("Suspense");
 });

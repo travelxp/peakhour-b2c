@@ -4,8 +4,10 @@
  * every public page). 5 s leaves room for an API cold start. A read that runs out
  * takes the same path as a failed one: the caller's existing fallback.
  *
- * ★Next drops a caller's `signal` when it refreshes a stale fetch-cache entry in
- * the background, so this bounds the reads a visitor is actually waiting on.
+ * ★Next drops a caller's `signal` when it refreshes a stale fetch-cache entry, and
+ * inside `unstable_cache` it waits for that refresh. So the reads inside
+ * `unstable_cache` are `no-store`. A CMS read is on the fetch cache alone, where a
+ * stale entry is served at once and refreshed behind the visitor.
  */
 export const SERVER_READ_TIMEOUT_MS = 5_000;
 

@@ -130,14 +130,16 @@ function withHost(url: string, host?: string): string {
 }
 
 /**
- * What a CMS slug can be: `zPagePath` in peakhour-mongodb `mkt_pages.zod` (kebab
- * segments joined by "/", 2-160 characters), which the collection's validator
- * enforces, so no published page is outside it. ★Anything else (bot probes such
- * as /wp-login.php or /.env) is a 404 without asking the API.
+ * Whether the API can be asked about this path. ★Only what can never be a stored
+ * slug safely is refused: nothing, a control character, a "." or ".." segment (URL
+ * normalising would turn it into a different API path), or an absurd length. The
+ * API matches the stored slug exactly, and a row saved before the validator
+ * existed may hold capitals, "_" or ".", so no stricter pattern may answer 404 here.
  */
-const CMS_SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*(?:\/[a-z0-9]+(?:-[a-z0-9]+)*)*$/;
-export function isCmsSlug(slug: string): boolean {
-  return slug.length >= 2 && slug.length <= 160 && CMS_SLUG.test(slug);
+export function isAskableSlug(slug: string): boolean {
+  if (slug.length === 0 || slug.length > 512) return false;
+  if (/[\u0000-\u001f\u007f]/.test(slug)) return false;
+  return !slug.split("/").some((segment) => segment === "." || segment === "..");
 }
 
 /** API answers meaning "there is no such page". Every other failure is a failed read. */
@@ -145,8 +147,8 @@ const NO_SUCH_PAGE = [400, 404, 410, 414];
 
 /**
  * Fetch a published page by slug (path may be multi-segment) + locale, for the
- * given visitor `host`. Returns null when unconfigured, for a path that is no CMS
- * slug, or when the API says there is no such page — the caller renders notFound().
+ * given visitor `host`. Returns null when unconfigured, for a path the API cannot be
+ * asked about, or when the API says there is no such page — the caller renders notFound().
  *
  * ★THROWS when the read failed (timeout, network, 5xx, 403, 408, 429, a body that
  * is not a page). Until 2026-12-31 those were null too, so an API blip answered a
@@ -154,16 +156,13 @@ const NO_SUCH_PAGE = [400, 404, 410, 414];
  *
  * ★`cache()`: generateMetadata and the page both ask, and share one read (Next
  * stops sharing a fetch once it carries a `signal`).
- *
- * ★No failure hold on CMS reads, on purpose: a failure here is an error page, so
- * each page is tried on its own and one blip cannot take other pages down.
  */
 export const getMarketingPage = cache(async function getMarketingPage(
   slug: string,
   locale = "en",
   host?: string,
 ): Promise<MarketingPage | null> {
-  if (!API_URL || !isCmsSlug(slug)) return null;
+  if (!API_URL || !isAskableSlug(slug)) return null;
   // Encode each path segment (keeps "/" separators, but escapes ? # & etc. so a
   // slug segment can't inject into the API query string).
   const encodedSlug = slug.split("/").map(encodeURIComponent).join("/");

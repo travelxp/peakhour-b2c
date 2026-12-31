@@ -21,7 +21,6 @@
 import { unstable_cache as cache } from "next/cache";
 import { trialCtaLabel } from "./trial-copy";
 import { cache as perRequest } from "react";
-import { ApiReadError, createFailureHold } from "./failure-hold";
 import { SERVER_READ_TIMEOUT_MS } from "./server-read-timeout";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "";
@@ -80,8 +79,6 @@ export interface ResolvedCatalog {
   platform: PlatformBlock;
 }
 
-const catalogHold = createFailureHold(SERVER_READ_TIMEOUT_MS);
-
 /**
  * Inner fetch — THROWS on any failure so the cache layer below never
  * memoizes a failed/null result. A transient API 5xx must not pin the static
@@ -89,17 +86,16 @@ const catalogHold = createFailureHold(SERVER_READ_TIMEOUT_MS);
  * keeps the failure out of the cache so the next request retries.
  */
 async function fetchCatalogOrThrow(): Promise<ResolvedCatalog> {
-  // Entered only on a cache miss or refresh, so a hold never hides a cached value.
-  return catalogHold("catalog", async () => {
-    const res = await fetch(`${API_URL}/v1/platform/catalog`, {
-      next: { revalidate: 120, tags: ["platform-catalog"] },
-      signal: AbortSignal.timeout(SERVER_READ_TIMEOUT_MS),
-    });
-    if (!res.ok) throw new ApiReadError("catalog", res.status);
-    const json = (await res.json()) as { ok?: boolean; data?: ResolvedCatalog };
-    if (!json.ok || !json.data) throw new Error("catalog malformed response");
-    return json.data;
+  const res = await fetch(`${API_URL}/v1/platform/catalog`, {
+    // ★`no-store`: `unstable_cache` below holds the value and the tag. A second, fetch-level
+    // cache here makes Next refetch a stale entry with the `signal` dropped.
+    cache: "no-store",
+    signal: AbortSignal.timeout(SERVER_READ_TIMEOUT_MS),
   });
+  if (!res.ok) throw new Error(`catalog ${res.status}`);
+  const json = (await res.json()) as { ok?: boolean; data?: ResolvedCatalog };
+  if (!json.ok || !json.data) throw new Error("catalog malformed response");
+  return json.data;
 }
 
 const getCachedCatalog = cache(fetchCatalogOrThrow, ["platform-catalog"], {
@@ -110,8 +106,8 @@ const getCachedCatalog = cache(fetchCatalogOrThrow, ["platform-catalog"], {
 /**
  * Public catalog, or `null` when the API is unreachable/unconfigured — callers
  * render the static fallback. Only SUCCESSFUL responses are cached (the inner
- * fn throws on failure), so a transient blip is not pinned for 120s; after two
- * failed reads in a row the API is left alone for `FAILURE_HOLD_MS`. ★`perRequest`: page and Header share one read.
+ * fn throws on failure), so a transient blip is not pinned for 120s.
+ * ★`perRequest`: page and Header share one read.
  */
 export const getPublicCatalog = perRequest(async (): Promise<ResolvedCatalog | null> => {
   if (!API_URL) return null;
