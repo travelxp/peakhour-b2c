@@ -40,10 +40,10 @@ export function resultsCsv(
   channels: ReadonlyArray<{ channel: string; views: number | null; engagements: number | null; followers: number | null }>,
   posts: readonly PostRow[],
 ): string {
-  const lines: string[] = [["Channel", "Followers", "Views", "Engagements"].join(",")];
+  const lines: string[] = [["Channel", "Followers", "Views", "Engagements"].map(csvCell).join(",")];
   for (const c of channels) lines.push([c.channel, c.followers, c.views, c.engagements].map(csvCell).join(","));
   lines.push("");
-  lines.push(["Post", "Channel", "Published", "Views", "Engagements"].join(","));
+  lines.push(["Post", "Channel", "Published", "Views", "Engagements"].map(csvCell).join(","));
   for (const p of posts) lines.push([p.title.replace(/\s+/g, " ").trim(), p.channel, p.publishedAt?.slice(0, 10) ?? "", p.views, p.engagements].map(csvCell).join(","));
   return lines.join("\n");
 }

@@ -80,10 +80,10 @@ describe("campaignsCsv writes the table's columns, each in its own unit", () => 
       camp({ name: "Form", goal: { key: "leads", label: "More leads" }, sales: { absent: "goal_is_leads" }, leads: { value: 6 }, costPerLead: { value: 917 } }),
       camp({ name: "Shared", sales: { absent: "channel_runs_several_campaigns" }, orders: { absent: "channel_runs_several_campaigns" } }),
     ]).split("\n");
-    expect(csv[0]).toBe("Campaign,Channel,Goal,Status,Currency,Ad spend,Daily budget,Sales,Orders,Leads,Return,Cost per result,Cost per result unit");
-    expect(csv[1]).toBe("A,Instagram and Facebook,More orders,Running,INR,10,1,500,4,,50,2.5,order");
-    expect(csv[2]).toBe("Form,Instagram and Facebook,More leads,Running,INR,10,1,,,6,,917,lead");
-    expect(csv[3]).toBe("Shared,Instagram and Facebook,,Running,INR,10,1,,,,,,order");
+    expect(csv[0]).toBe('"Campaign","Channel","Goal","Status","Currency","Ad spend","Daily budget","Sales","Orders","Leads","Return","Cost per result","Cost per result unit"');
+    expect(csv[1]).toBe('"A","Instagram and Facebook","More orders","Running","INR",10,1,500,4,,50,2.5,"order"');
+    expect(csv[2]).toBe('"Form","Instagram and Facebook","More leads","Running","INR",10,1,,,6,,917,"lead"');
+    expect(csv[3]).toBe('"Shared","Instagram and Facebook","","Running","INR",10,1,,,,,,"order"');
   });
 });
 
@@ -94,11 +94,11 @@ describe("campaignsCsv follows the plan's outcome like the table does", () => {
       camp({ sales: { absent: "x" }, outcomes: { value: 7 }, efficiency: { value: 120 }, orders: { value: 99 }, costPerOrder: { value: 1 } }),
       camp({ name: "Old", status: "completed", managed: false, dailyBudget: { absent: "not_managed" }, outcomes: { value: 2 }, efficiency: { value: 50 } }),
     ], "INR", plan).split("\n");
-    expect(csv[0]).toBe("Campaign,Channel,Goal,Status,Currency,Ad spend,Daily budget,Sales,Bookings,Leads,Return,Cost per result,Cost per result unit");
-    expect(csv[1]).toMatch(/^A,Instagram and Facebook,,Running,INR,10,1,,7,,,120,booking$/);
-    expect(csv[2]).toMatch(/^Old,.*,INR,10,,,2,,,50,booking$/);
+    expect(csv[0]).toBe('"Campaign","Channel","Goal","Status","Currency","Ad spend","Daily budget","Sales","Bookings","Leads","Return","Cost per result","Cost per result unit"');
+    expect(csv[1]).toMatch(/^"A","Instagram and Facebook","","Running","INR",10,1,,7,,,120,"booking"$/);
+    expect(csv[2]).toMatch(/^"Old",.*,"INR",10,,,2,,,50,"booking"$/);
     // a sales plan still saves orders
-    expect(campaignsCsv([camp({ orders: { value: 3 }, costPerOrder: { value: 4 } })], "INR", { kind: "sales", metric: "cost_per_outcome" } as unknown as PlanResult).split("\n")[1]).toMatch(/,3,,,4,order$/);
+    expect(campaignsCsv([camp({ orders: { value: 3 }, costPerOrder: { value: 4 } })], "INR", { kind: "sales", metric: "cost_per_outcome" } as unknown as PlanResult).split("\n")[1]).toMatch(/,3,,,4,"order"$/);
   });
 });
 
@@ -109,7 +109,7 @@ describe("a plan judged on return has no cost per result", () => {
     expect(campaignCells(row, "INR", plan).cost).toMatchObject({ text: "–" });
     expect(campaignCells(row, "INR", plan).cost.why).toContain("judged on return");
     const cells = campaignsCsv([row], "INR", plan).split("\n")[1]!.split(",");
-    expect(cells.slice(-2)).toEqual(["", ""]);
+    expect(cells.slice(-2)).toEqual(["", '""']);
   });
   it("the absent reasons speak plainly: one sentence per goal, the leads window, a budget Peakhour does not run", () => {
     const words: Record<string, string> = { goal_is_visits: "visits to your site", goal_is_awareness: "getting to know you", goal_is_engagement: "engagement", goal_is_installs: "app installs", no_leads_held_this_week: "No leads", not_managed: "does not run", unreadable: "could not be read" };

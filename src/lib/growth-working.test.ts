@@ -112,21 +112,21 @@ describe("Download CSV", () => {
   it("★is the weekly line with its prior, the tests with their versions, the patterns and the heatmap; an absent figure is an empty cell", () => {
     const csv = workingCsv({ home: home(), learning: learning(), unit });
     const lines = csv.split("\n");
-    expect(lines[0]).toBe("Window,2026-10-27 to 2026-11-23");
-    expect(lines[1]).toMatch(/^Weeks shown,\d{4}-\d{2}-\d{2} to 2026-11-23$/);
-    expect(lines[3]).toBe("Week starting,orders from ads,Prior");
-    expect(lines[4]).toMatch(/^\d{4}-\d{2}-\d{2},10,8$/);
-    expect(lines[5]).toMatch(/^\d{4}-\d{2}-\d{2},12,$/);
-    expect(csv).toContain("Hamper video vs photo carousel,Instagram and Facebook,Video,38 orders,\"Photo, carousel\",21 orders,,winner");
-    expect(csv).toContain("Ads held out of some areas,,,,,,");
-    expect(csv).toContain("\"Hands, first 2 seconds\",video,Your ads,4.2,398,38");
-    expect(csv).toContain("Mon,,6");
+    expect(lines[0]).toBe('"Window","2026-10-27 to 2026-11-23"');
+    expect(lines[1]).toMatch(/^"Weeks shown","\d{4}-\d{2}-\d{2} to 2026-11-23"$/);
+    expect(lines[3]).toBe('"Week starting","orders from ads","Prior"');
+    expect(lines[4]).toMatch(/^"\d{4}-\d{2}-\d{2}",10,8$/);
+    expect(lines[5]).toMatch(/^"\d{4}-\d{2}-\d{2}",12,$/);
+    expect(csv).toContain('"Hamper video vs photo carousel","Instagram and Facebook","Video","38 orders","Photo, carousel","21 orders","","winner"');
+    expect(csv).toContain('"Ads held out of some areas","",');
+    expect(csv).toContain('"Hands, first 2 seconds","video","Your ads",4.2,398,38');
+    expect(csv).toContain('"Mon",,6');
   });
   it("with compare off there is no Prior column, and with no learning only the weekly line is saved", () => {
     const h = home();
     delete (h.kpis[0] as { priorSpark?: unknown }).priorSpark;
     const csv = workingCsv({ home: h, learning: undefined, unit });
-    expect(csv).toContain("Week starting,orders from ads\n");
+    expect(csv).toContain('"Week starting","orders from ads"\n');
     expect(csv).not.toContain("Prior");
     expect(csv).not.toContain("Test,");
   });
@@ -136,7 +136,7 @@ describe("the CSV's window and its cells", () => {
   it("★the window row and the file name are the window the api answered (whole months on a month view), not the picker's", () => {
     const h = home({ window: { key: "month", from: "2026-10-01", to: "2026-11-01", days: 31, compare: "last_period" } });
     expect(csvWindow(h)).toEqual({ from: "2026-10-01", to: "2026-10-31" });
-    expect(workingCsv({ home: h, learning: undefined, unit }).split("\n")[0]).toBe("Window,2026-10-01 to 2026-10-31");
+    expect(workingCsv({ home: h, learning: undefined, unit }).split("\n")[0]).toBe('"Window","2026-10-01 to 2026-10-31"');
   });
   it("★a text cell that starts like a formula is saved as text; numbers and plain text are untouched", () => {
     const l = {
@@ -148,10 +148,10 @@ describe("the CSV's window and its cells", () => {
     } as unknown as LearningResponse;
     const csv = workingCsv({ home: home(), learning: l, unit });
     expect(csv).toContain("\"'=HYPERLINK(\"\"http://x\"\")\"");
-    expect(csv).toContain("'+1 and -2,");
-    expect(csv).toContain("'@sum,");
-    expect(csv).toContain("'-5% test,");
-    expect(csv).toContain("Plain label,video,Your ads,-4.2,398,38");
+    expect(csv).toContain(`"'+1 and -2",`);
+    expect(csv).toContain(`"'@sum",`);
+    expect(csv).toContain(`"'-5% test",`);
+    expect(csv).toContain('"Plain label","video","Your ads",-4.2,398,38');
   });
 });
 

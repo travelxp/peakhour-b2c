@@ -453,7 +453,7 @@ export function campaignsCsv(rows: readonly CampaignRow[], planCurrency = "", pl
   const head = ["Campaign", "Channel", "Goal", "Status", "Currency", "Ad spend", "Daily budget", "Sales", countHeader, "Leads", "Return", "Cost per result", "Cost per result unit"];
   const num = (f: Money | Figure | undefined) => {
     const v = figureValue(f);
-    return v === undefined ? "" : v;
+    return v === undefined ? null : v;
   };
   const body = rows.map((c) => {
     const lead = c.goal?.key === "leads";
@@ -466,12 +466,12 @@ export function campaignsCsv(rows: readonly CampaignRow[], planCurrency = "", pl
       statusWord(c),
       moneyCurrency(c.spend) || planCurrency,
       num(c.spend),
-      c.managed === false || c.waiting ? "" : num(c.dailyBudget),
-      lead ? "" : num(c.sales),
-      lead ? "" : num(count),
-      lead ? num(c.leads) : "",
-      lead ? "" : num(c.roas),
-      other?.metric === "roas" && !lead ? "" : num(cost),
+      c.managed === false || c.waiting ? null : num(c.dailyBudget),
+      lead ? null : num(c.sales),
+      lead ? null : num(count),
+      lead ? num(c.leads) : null,
+      lead ? null : num(c.roas),
+      other?.metric === "roas" && !lead ? null : num(cost),
       lead ? "lead" : other?.metric === "roas" ? "" : other ? unitFor(other.kind).one : "order",
     ];
   });
