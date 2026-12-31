@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
-import { b2cAccessCookieName, b2cRefreshCookieName, hasSessionCookie } from "./auth-cookies";
+import { b2cAccessCookieName, b2cRefreshCookieName, hasSessionCookie, sessionCookiesReach } from "./auth-cookies";
 
 /**
  * Must stay byte-identical to peakhour-api's resolution (auth/site.ts): not preview -> bare names (production),
@@ -56,5 +56,21 @@ describe("hasSessionCookie", () => {
     expect(has("dev.peakhour.ai", { access_token: "x", "feature-3_refresh_token": "x" })).toBe(false);
     expect(has("dev.peakhour.ai", { dev_access_token: "" })).toBe(false);
     expect(has("dev.peakhour.ai", {})).toBe(false);
+  });
+});
+
+describe("whether the api's session cookies reach this site's server", () => {
+  it("does for one host and for two hosts under peakhour.ai", () => {
+    expect(sessionCookiesReach("peakhour.ai", "https://api.peakhour.ai")).toBe(true);
+    expect(sessionCookiesReach("feature-2.peakhour.ai", "https://feature-api.peakhour.ai")).toBe(true);
+    expect(sessionCookiesReach("localhost:3000", "http://localhost:4000")).toBe(true);
+  });
+
+  it("does not where the server cannot tell, so the browser asks", () => {
+    expect(sessionCookiesReach("localhost:3000", "https://api.peakhour.ai")).toBe(false);
+    expect(sessionCookiesReach("some-preview.vercel.app", "https://api.peakhour.ai")).toBe(false);
+    expect(sessionCookiesReach("notpeakhour.ai", "https://api.peakhour.ai")).toBe(false);
+    expect(sessionCookiesReach("peakhour.ai", "")).toBe(false);
+    expect(sessionCookiesReach(null, "https://api.peakhour.ai")).toBe(false);
   });
 });

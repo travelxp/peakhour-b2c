@@ -4,20 +4,12 @@
  *
  * ★ONE ANSWER, TWO READERS. The app's query cache writes every /me answer here and is seeded from here
  * (providers/query-provider.tsx), so moving between a public page and the app asks nothing twice.
- * ★The retry, reconnect and staleness rules are lib/auth-session's: change them there, not here.
+ * ★THIS HALF IS IN THE APP'S BUNDLE, so it holds only what both sides use. Reading /me for a public page is lib/session-read.ts,
+ * which the app must not import: with it here, a dashboard route went over the bundle budget.
  */
-import {
-  ME_STALE_MS,
-  broadcastScopeChange,
-  fetchMe,
-  listenScopeChange,
-  meRetryDelay,
-  meShouldRetry,
-  reconnectDelay,
-} from "./auth-session";
-import { logout as apiLogout, type MeResponse } from "./auth";
+import { listenScopeChange } from "./auth-session";
+import type { MeResponse } from "./auth";
 import { beginScopeChange, clearAllPlanStashes } from "./plan-stash";
-import { isLooking } from "./support-look";
 
 export interface SessionSnapshot {
   /** undefined: /me has not answered in this tab. null: it answered "signed out". */
@@ -32,73 +24,73 @@ export interface SessionSnapshot {
 export const EMPTY_SESSION: SessionSnapshot = { data: undefined, at: 0, failed: false, loading: false };
 
 let snapshot = EMPTY_SESSION;
-let generation = 0; // a sign-out or another tab's switch discards the answer still on its way
-let failures = 0;
-let timer: ReturnType<typeof setTimeout> | undefined;
+let generation = 0;
 let owners = 0; // mounted AuthProviders: each follows other tabs itself
+let likely = false;
 let stopListening: (() => void) | undefined;
 const subscribers = new Set<() => void>();
-let readers = 0; // mounted headers that show the person
 const forgetters = new Set<() => void>();
+const hooks = { superseded: new Set<() => void>(), otherTab: new Set<() => void>(), reset: new Set<() => void>() };
 
-function set(next: SessionSnapshot): void {
-  snapshot = next;
-  subscribers.forEach((cb) => cb());
+/** Not secret and not a credential: "someone was signed in on this site in this browser". */
+export const SIGNED_IN_MARK = "peakhour:signed-in";
+
+export function markSignedIn(data: MeResponse | null): void {
+  try {
+    if (data) localStorage.setItem(SIGNED_IN_MARK, "1");
+    else localStorage.removeItem(SIGNED_IN_MARK);
+  } catch {
+    // private mode: the next page request's cookie still says it
+  }
 }
 
 export const getSession = (): SessionSnapshot => snapshot;
 
+export function setSession(next: SessionSnapshot): void {
+  snapshot = next;
+  subscribers.forEach((cb) => cb());
+}
+
+export function subscribeSnapshot(cb: () => void): () => void {
+  subscribers.add(cb);
+  return () => void subscribers.delete(cb);
+}
+
+/** A read claims a number; a later claim, an app answer or a sign-out discards it. */
+export const claimRead = (): number => ++generation;
+export const readSuperseded = (claim: number): boolean => claim !== generation;
+
+function supersede(): void {
+  generation++;
+  hooks.superseded.forEach((cb) => cb());
+}
+
+/** Whether this tab has a reason of its own to think there is a session: the server saw a cookie, or a person was held here. */
+export const sessionLikely = (): boolean => likely;
+export function noteSessionLikely(value: boolean): void {
+  likely = value;
+}
+
+export const appOwnsSession = (): boolean => owners > 0;
+
+export function ownSession(): () => void {
+  owners++;
+  return () => void owners--;
+}
+
 /** An answer the app's query cache holds. */
 export function writeSession(data: MeResponse | null, at: number): void {
+  markSignedIn(data);
   if (data === snapshot.data && at === snapshot.at && !snapshot.failed) return;
-  clearTimeout(timer);
-  generation++;
-  failures = 0;
-  set({ data, at, failed: false, loading: false });
+  supersede();
+  setSession({ data, at, failed: false, loading: false });
 }
-
-async function load(): Promise<void> {
-  clearTimeout(timer);
-  const mine = ++generation;
-  set({ ...snapshot, loading: true });
-  for (let attempt = 0; ; attempt++) {
-    try {
-      const data = await fetchMe();
-      if (mine !== generation) return;
-      failures = 0;
-      // As AuthProvider does: signed out means no unsaved plan edit stays for the next person in this tab.
-      if (data === null) clearAllPlanStashes();
-      set({ data, at: Date.now(), failed: false, loading: false });
-      return;
-    } catch (err) {
-      if (mine !== generation) return;
-      if (meShouldRetry(attempt, err)) {
-        await new Promise((r) => setTimeout(r, meRetryDelay(attempt)));
-        if (mine !== generation) return;
-        continue;
-      }
-      set({ ...snapshot, failed: true, loading: false });
-      if (readers) timer = setTimeout(() => void load(), reconnectDelay(++failures));
-      return;
-    }
-  }
-}
-
-const stale = (): boolean => snapshot.failed || snapshot.data === undefined || Date.now() - snapshot.at > ME_STALE_MS;
-
-/** Read /me if there is no fresh answer. */
-export function ensureSession(): void {
-  if (!snapshot.loading && stale()) void load();
-}
-
-export const retrySession = (): void => void load();
 
 /** Drop the answer and everything the app cached under it. */
-function forget(next: SessionSnapshot): void {
-  clearTimeout(timer);
-  generation++;
+export function forgetSession(next: SessionSnapshot): void {
+  supersede();
   forgetters.forEach((cb) => cb());
-  set(next);
+  setSession(next);
 }
 
 /**
@@ -111,14 +103,12 @@ export function followOtherTabs(): void {
     if (owners > 0) return;
     beginScopeChange();
     clearAllPlanStashes();
-    forget(EMPTY_SESSION);
-    if (readers) void load();
+    // ★Read BEFORE the store is emptied, and kept: a person held here may be the only sign of a session (no cookie seen, no mark),
+    // and the header would then offer "Sign in" for good, at once or on the next page that shows them (review of #1223).
+    if (snapshot.data) likely = true;
+    forgetSession(EMPTY_SESSION);
+    hooks.otherTab.forEach((cb) => cb());
   });
-}
-
-export function ownSession(): () => void {
-  owners++;
-  return () => void owners--;
 }
 
 export function onSessionForgotten(cb: () => void): () => void {
@@ -126,56 +116,19 @@ export function onSessionForgotten(cb: () => void): () => void {
   return () => void forgetters.delete(cb);
 }
 
-const onVisible = () => {
-  if (document.visibilityState === "visible" && owners === 0) ensureSession();
-};
-
-export function subscribeSession(cb: () => void): () => void {
-  followOtherTabs();
-  subscribers.add(cb);
-  return () => void subscribers.delete(cb);
-}
-
-/**
- * A mounted header that shows the person. ★Only these may cause a read: the legal pages' header subscribes too (it is the same
- * component) and shows nothing, so neither a tab coming back, another tab's switch nor a reconnect asks /me for it.
- */
-export function wantSession(): () => void {
-  if (!readers++) window.addEventListener("visibilitychange", onVisible);
-  return () => {
-    if (--readers) return;
-    window.removeEventListener("visibilitychange", onVisible);
-    clearTimeout(timer);
-  };
-}
-
-/** Sign out from a public page. The same order as AuthProvider's logout. */
-export async function endSession(): Promise<"signed-out" | "look-ended"> {
-  // a look has no session to sign out of, and the staff member's own one in other tabs stays
-  if (isLooking()) {
-    await (await import("./support-look-run")).endLook();
-    return "look-ended";
-  }
-  beginScopeChange();
-  try {
-    await apiLogout();
-  } catch {
-    // Best-effort: clear local state regardless
-  }
-  broadcastScopeChange();
-  clearAllPlanStashes();
-  forget({ data: null, at: Date.now(), failed: false, loading: false });
-  return "signed-out";
+/** For lib/session-read.ts, which this half must not import. */
+export function onSessionHooks(mine: { superseded: () => void; otherTab: () => void; reset: () => void }): void {
+  hooks.superseded.add(mine.superseded);
+  hooks.otherTab.add(mine.otherTab);
+  hooks.reset.add(mine.reset);
 }
 
 /** Test seam. */
 export function resetSessionStore(): void {
-  clearTimeout(timer);
+  hooks.reset.forEach((cb) => cb());
   generation++;
-  failures = 0;
   owners = 0;
-  readers = 0;
-  if (typeof window !== "undefined") window.removeEventListener("visibilitychange", onVisible);
+  likely = false;
   stopListening?.();
   stopListening = undefined;
   subscribers.clear();

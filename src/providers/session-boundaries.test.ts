@@ -5,6 +5,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { APP_PATH } from "./app-routes";
 
 const src = resolve(__dirname, "..");
 const site = join(src, "app", "(site)");
@@ -72,13 +73,13 @@ const routes = all
     return { name: relative(site, file).replace(/\\/g, "/"), graph: reach(chain) };
   });
 
-/** The route trees that use sign-in. */
-const APP = /^(dashboard|auth|onboarding|claim|reconnect)\//;
+/** The URL a file under (site) serves, route groups dropped. */
+const urlOf = (file: string) => `/${relative(site, dirname(file)).replace(/\\/g, "/").replace(/\([^/]*\)\/?/g, "")}`;
 const AUTH = "providers/auth-provider.tsx";
 const QUERY = "@tanstack/react-query";
 
 describe("sign-in and react-query stay off public pages", () => {
-  const publicRoutes = routes.filter((r) => !APP.test(r.name) && !r.name.startsWith("growth/confirm/"));
+  const publicRoutes = routes.filter((r) => !APP_PATH.test(`/${r.name}`) && !r.name.startsWith("growth/confirm/"));
 
   it("finds the public pages it guards", () => {
     const names = publicRoutes.map((r) => r.name);
@@ -88,6 +89,24 @@ describe("sign-in and react-query stay off public pages", () => {
   it("no public page ships the auth provider or react-query", () => {
     const bad = publicRoutes.filter((r) => r.graph.has(AUTH) || r.graph.has(QUERY)).map((r) => r.name);
     expect(bad).toEqual([]);
+  });
+
+  it("the app's routes do not ship the public pages' own session read", () => {
+    const bad = routes.filter((r) => r.name.startsWith("dashboard/") && r.graph.has("lib/session-read.ts"));
+    expect(bad.map((r) => r.name)).toEqual([]);
+  });
+
+  it("APP_PATH covers every layout that mounts sign-in, and names none that does not", () => {
+    const mounts = all.filter(
+      (f) =>
+        /[\\/](layout|page|template)\.tsx$/.test(f) &&
+        /<(SessionProviders|AuthProvider)\b/.test(readFileSync(f, "utf8")),
+    );
+    const urls = mounts.map(urlOf);
+    expect(urls).toEqual(expect.arrayContaining(["/dashboard", "/auth"]));
+    expect(urls.filter((u) => !APP_PATH.test(u))).toEqual([]);
+    const named = APP_PATH.source.match(/\(([a-z|-]+)\)/)![1]!.split("|");
+    expect(named.map((n) => `/${n}`).sort()).toEqual([...urls].sort());
   });
 
   it("a route that reads the session or react-query has the provider in its layouts", () => {

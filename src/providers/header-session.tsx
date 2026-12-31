@@ -2,23 +2,17 @@
 
 import { useCallback, useContext, useEffect, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
-import {
-  EMPTY_SESSION,
-  endSession,
-  ensureSession,
-  getSession,
-  retrySession,
-  subscribeSession,
-  wantSession,
-} from "@/lib/session-store";
+import { EMPTY_SESSION, getSession } from "@/lib/session-store";
+import { endSession, ensureSession, retrySession, subscribeSession, wantSession } from "@/lib/session-read";
 import { HeaderSessionContext, type HeaderSession } from "@/providers/header-session-context";
 
 /**
  * The header's session, with or without AuthProvider. ★This module must not import auth-provider or react-query: every public
  * page ships it (public-bundle-imports.test.ts).
- * `wanted` is false for the legal pages' header, which shows nothing about the person and so asks nothing.
+ * `wanted` is false for the legal pages' header, which shows nothing about the person and so asks nothing. `hinted` is false when
+ * the server saw no session cookie.
  */
-export function useHeaderSession(wanted: boolean): HeaderSession & {
+export function useHeaderSession(wanted: boolean, hinted = true): HeaderSession & {
   /** A public page knows the person but the last check failed. AuthProvider draws its own notice. */
   reconnecting: boolean;
   retrying: boolean;
@@ -30,10 +24,10 @@ export function useHeaderSession(wanted: boolean): HeaderSession & {
   const read = wanted && provided === null;
   useEffect(() => {
     if (!read) return;
-    const release = wantSession();
+    const release = wantSession(hinted);
     ensureSession();
     return release;
-  }, [read]);
+  }, [read, hinted]);
   const logout = useCallback(() => {
     void endSession().then((ended) => {
       if (ended === "signed-out") router.push("/auth");
