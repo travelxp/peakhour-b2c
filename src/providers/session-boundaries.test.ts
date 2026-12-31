@@ -90,6 +90,11 @@ describe("sign-in and react-query stay off public pages", () => {
     expect(bad).toEqual([]);
   });
 
+  it("the app's routes do not ship the public pages' own session read", () => {
+    const bad = routes.filter((r) => r.name.startsWith("dashboard/") && r.graph.has("lib/session-read.ts"));
+    expect(bad.map((r) => r.name)).toEqual([]);
+  });
+
   it("a route that reads the session or react-query has the provider in its layouts", () => {
     const reads = new Map<string, boolean>(); // each file once: hundreds of routes share them
     const readsAuth = (f: string) => {

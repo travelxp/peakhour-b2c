@@ -176,6 +176,9 @@ const longSettle = () => act(async () => void (await new Promise((r) => setTimeo
 
 // The legal pages' header is the same component: it subscribes to the store and must never cause a read.
 describe("a legal page asks nothing, whatever happens", () => {
+  // as for someone signed in: without it a visitor is not asked about anyway, and these would not test the legal page
+  beforeEach(() => localStorage.setItem(SIGNED_IN_MARK, "1"));
+
   it("when the tab comes back", async () => {
     await show(header(true));
     await tabComesBack();

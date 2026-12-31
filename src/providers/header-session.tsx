@@ -2,15 +2,8 @@
 
 import { useCallback, useContext, useEffect, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
-import {
-  EMPTY_SESSION,
-  endSession,
-  ensureSession,
-  getSession,
-  retrySession,
-  subscribeSession,
-  wantSession,
-} from "@/lib/session-store";
+import { EMPTY_SESSION, getSession } from "@/lib/session-store";
+import { endSession, ensureSession, retrySession, subscribeSession, wantSession } from "@/lib/session-read";
 import { HeaderSessionContext, type HeaderSession } from "@/providers/header-session-context";
 
 /**

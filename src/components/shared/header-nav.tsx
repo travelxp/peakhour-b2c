@@ -84,7 +84,7 @@ export interface HeaderCta {
  * @param languageSwitcher The LanguageSwitcher, when more than one locale is published; it replaces the static English chip.
  * @param sessionHint The request carried a session cookie (header.tsx): draw the account button until /me answers.
  * @param askSession False when the server knows the request has no session: the browser then asks only if it knows better
- *   (lib/session-store.ts).
+ *   (lib/session-read.ts).
  */
 export function HeaderNav({
   minimal = false,
