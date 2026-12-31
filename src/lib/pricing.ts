@@ -131,7 +131,7 @@ const pricingHold = createFailureHold();
  */
 async function fetchPricingOrThrow(country: string): Promise<PricingResponse> {
   // Entered only on a cache miss or refresh, so a hold never hides a cached value.
-  return pricingHold([country], async () => {
+  return pricingHold(country, async () => {
     // ★THROWS on any failure, as `lib/catalog` does (2026-12-31 audit): returning
     // null here let the cache below keep one bad response, and the page had no
     // prices for 5 minutes.
@@ -273,8 +273,8 @@ const getCachedPricing = cache(
 );
 
 /** The country's prices, or `null` when they could not be read. Only a good
- *  response is cached; after a network error or 5xx the API is left alone
- *  for `FAILURE_HOLD_MS`.
+ *  response is cached; after two failed reads in a row the API is left alone
+ *  for `FAILURE_HOLD_MS` (`lib/failure-hold`).
  *  ★`perRequest`: the page and the Header share one read. */
 export const getPricing = perRequest(async (country: string): Promise<PricingResponse | null> => {
   if (!API_URL) return null;

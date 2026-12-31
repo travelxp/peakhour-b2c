@@ -43,7 +43,7 @@ const peaksHold = createFailureHold();
 
 async function fetchPeaksOrThrow(country: string): Promise<PeaksResponse> {
   // Entered only on a cache miss or refresh, so a hold never hides a cached value.
-  return peaksHold([country], async () => {
+  return peaksHold(country, async () => {
     // ★THROWS on any failure so the cache below never keeps one (2026-12-31
     // audit; the `lib/catalog` pattern).
     const res = await fetch(
@@ -65,8 +65,8 @@ const getCachedPeaks = cache(fetchPeaksOrThrow, ["platform-peaks"], {
 });
 
 /** The country's packs, or `null` when they could not be read. Only a good
- *  response is cached; after a network error or 5xx the API is left alone
- *  for `FAILURE_HOLD_MS`.
+ *  response is cached; after two failed reads in a row the API is left alone
+ *  for `FAILURE_HOLD_MS` (`lib/failure-hold`).
  *  ★`perRequest`: the page and the Header share one read. */
 export const getPeaks = perRequest(async (country: string): Promise<PeaksResponse | null> => {
   if (!API_URL) return null;
