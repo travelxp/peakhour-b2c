@@ -80,7 +80,7 @@ export interface ResolvedCatalog {
   platform: PlatformBlock;
 }
 
-const catalogHold = createFailureHold();
+const catalogHold = createFailureHold(SERVER_READ_TIMEOUT_MS);
 
 /**
  * Inner fetch — THROWS on any failure so the cache layer below never

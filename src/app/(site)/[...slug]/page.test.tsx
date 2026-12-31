@@ -1,5 +1,5 @@
 // One visit reads a CMS page once, even across the second render Next runs for an
-// error response (2026-12-31): a second read counted as a second failure.
+// error response (2026-12-31): a second read was a second wait and a second call.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({ headers: new Headers(), read: vi.fn() }));

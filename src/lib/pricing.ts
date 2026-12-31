@@ -121,7 +121,7 @@ export interface PricingResponse {
   products: ResolvedProduct[];
 }
 
-const pricingHold = createFailureHold();
+const pricingHold = createFailureHold(SERVER_READ_TIMEOUT_MS);
 
 /**
  * Cached server fetch — pricing changes infrequently (every supersede

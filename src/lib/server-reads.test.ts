@@ -1,5 +1,5 @@
 // The server reads behind the public pages (2026-12-31 audit): a failed read is
-// never cached, two in a row are held for FAILURE_HOLD_MS, a slow one is given up, a good
+// never cached, a slow one is given up, prices are held after two in a row, a good
 // one is cached as before, and a CMS read that fails is never a missing page.
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -29,7 +29,7 @@ const hung = (_url: string, init?: RequestInit) =>
   });
 
 type Failure = [string, () => Promise<Response>];
-/** What counts as a failed read: two in a row and the API is left alone. */
+/** A failed read. For prices, packs and the catalog, two in a row leave the API alone. */
 const outages: Failure[] = [
   ["a 503", async () => json({ ok: false }, 503)],
   ["a 500", async () => json({ ok: false }, 500)],
@@ -192,7 +192,7 @@ describe("failure hold", () => {
   beforeEach(async () => {
     const hold = await import("./failure-hold");
     ApiReadError = hold.ApiReadError;
-    guard = hold.createFailureHold();
+    guard = hold.createFailureHold(5_000);
     vi.useFakeTimers({ toFake: ["Date"] });
   });
 
@@ -220,13 +220,52 @@ describe("failure hold", () => {
     await expect(ask()).resolves.toBe("ok");
   });
 
-  it("a success clears a hold", async () => {
-    let done!: (v: string) => void;
-    const slow = ask(() => new Promise<string>((resolve) => (done = resolve)));
+  /** A read that fails when the test says so. */
+  function pending() {
+    let fail!: (e: Error) => void;
+    let pass!: (v: string) => void;
+    let calls = 0;
+    const load = () =>
+      new Promise<string>((resolve, reject) => {
+        calls++;
+        pass = resolve;
+        fail = reject;
+      });
+    return { load, fail: () => fail(new ApiReadError("x", 503)), pass: () => pass("ok"), calls: () => calls };
+  }
+
+  it("reads that were in flight together are one failure, not two in a row", async () => {
+    const a = pending();
+    const b = pending();
+    const first = ask(a.load);
+    const second = ask(b.load);
+    a.fail();
+    await expect(first).rejects.toThrow("503");
+    b.fail();
+    await expect(second).rejects.toThrow("503");
+    await expect(ask()).resolves.toBe("ok");
+  });
+
+  it("after a hold ONE read probes and the others stay held until it settles", async () => {
     await expect(ask(down)).rejects.toThrow("503");
     await expect(ask(down)).rejects.toThrow("503");
-    done("late ok");
-    await expect(slow).resolves.toBe("late ok");
+    vi.advanceTimersByTime(20_000);
+    const probe = pending();
+    const first = ask(probe.load);
+    vi.advanceTimersByTime(5_000); // as long as the probe can take
+    await expect(ask()).rejects.toThrow("held");
+    probe.fail();
+    await expect(first).rejects.toThrow("503");
+    vi.advanceTimersByTime(19_999);
+    await expect(ask()).rejects.toThrow("held");
+    vi.advanceTimersByTime(1);
+    const good = pending();
+    const second = ask(good.load);
+    await expect(ask()).rejects.toThrow("held");
+    good.pass();
+    await expect(second).resolves.toBe("ok");
+    await expect(ask()).resolves.toBe("ok");
+    await expect(ask(down)).rejects.toThrow("503"); // the count started again
     await expect(ask()).resolves.toBe("ok");
   });
 
@@ -246,23 +285,12 @@ const page = (slug: string) => async () => (await import("./marketing-pages")).g
 describe.each(cms)("$name", ({ read, good }) => {
   const answers = async () => json({ ok: true, data: good });
 
-  it.each(outages)("throws on %s; two in a row are held and throw at once", async (_label, fail) => {
-    vi.useFakeTimers({ toFake: ["Date"] });
-    const fetchMock = vi.fn().mockImplementationOnce(fail).mockImplementationOnce(fail).mockImplementation(answers);
+  it.each([...outages, unreadable])("throws on %s, and is never held", async (_label, fail) => {
+    const fetchMock = vi.fn().mockImplementationOnce(fail).mockImplementationOnce(fail).mockImplementationOnce(fail).mockImplementation(answers);
     vi.stubGlobal("fetch", fetchMock);
-    await expect(read()).rejects.toThrow();
-    await expect(read()).rejects.toThrow();
-    await expect(read()).rejects.toThrow("held");
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-    vi.advanceTimersByTime(20_000);
+    for (let i = 0; i < 3; i++) await expect(read()).rejects.toThrow();
     await expect(read()).resolves.toBeTruthy();
-  });
-
-  it.each([...outages, unreadable])("throws on one %s and reads again next time", async (_label, fail) => {
-    const fetchMock = vi.fn().mockImplementationOnce(fail).mockImplementation(answers);
-    vi.stubGlobal("fetch", fetchMock);
-    await expect(read()).rejects.toThrow();
-    await expect(read()).resolves.toBeTruthy();
+    expect(fetchMock).toHaveBeenCalledTimes(4);
   });
 
   it("waits 15 s, then throws", async () => {
@@ -293,31 +321,6 @@ describe("a CMS page read", () => {
     const fetchMock = vi.fn(async () => json({ ok: true, data: { slug } }));
     vi.stubGlobal("fetch", fetchMock);
     await expect(page(slug)()).resolves.toEqual({ slug });
-  });
-
-  it("a hanging or failing api holds every page not already cached, after two", async () => {
-    const fetchMock = vi.fn(async (u: string) => {
-      if (u.includes("guides/kept")) return json({ ok: true, data: { slug: "guides/kept" } });
-      throw new DOMException("timed out", "TimeoutError");
-    });
-    vi.stubGlobal("fetch", fetchMock);
-    await page("guides/kept")();
-    await expect(page("guides/one")()).rejects.toThrow("timed out");
-    await expect(page("guides/two")()).rejects.toThrow("timed out");
-    await expect(page("guides/three")()).rejects.toThrow("held");
-    await expect(page("guides/kept")()).resolves.toEqual({ slug: "guides/kept" });
-    expect(fetchMock).toHaveBeenCalledTimes(3);
-  });
-
-  it("a broken page among healthy ones never holds", async () => {
-    const fetchMock = vi.fn(async (u: string) => (u.includes("guides/broken") ? json({ ok: false }, 500) : json({ ok: true, data: { slug: "ok" } })));
-    vi.stubGlobal("fetch", fetchMock);
-    for (const healthy of ["guides/a", "guides/b", "guides/c"]) {
-      await expect(page("guides/broken")()).rejects.toThrow("500");
-      await expect(page(healthy)()).resolves.toEqual({ slug: "ok" });
-    }
-    await expect(page("guides/broken")()).rejects.toThrow("500");
-    expect(fetchMock).toHaveBeenCalledTimes(7);
   });
 
   it("the sitemap read treats a 4xx as a failure, not an empty list", async () => {

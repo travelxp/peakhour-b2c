@@ -32,8 +32,7 @@ function slugFromParams(slug: string[]): string {
  * The page for this visit, read once. ★Keyed on the request's headers object, not
  * React `cache()` alone: when a read throws, Next renders a second time to build
  * the error response, with a fresh React cache. One visit then read the API twice,
- * waited twice on a hanging one, and counted as two failures in a row, which holds
- * every CMS page (`lib/failure-hold`; seen on a real build, 2026-12-31).
+ * and waited twice on a hanging one (seen on a real build, 2026-12-31).
  *
  * The host is forwarded so the API resolves the right business (it calls us
  * server-side and can't see it otherwise). Lowercased to dedupe the per-host

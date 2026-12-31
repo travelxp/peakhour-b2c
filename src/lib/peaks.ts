@@ -39,7 +39,7 @@ export interface PeaksResponse {
   packs: PeakPack[];
 }
 
-const peaksHold = createFailureHold();
+const peaksHold = createFailureHold(SERVER_READ_TIMEOUT_MS);
 
 async function fetchPeaksOrThrow(country: string): Promise<PeaksResponse> {
   // Entered only on a cache miss or refresh, so a hold never hides a cached value.
