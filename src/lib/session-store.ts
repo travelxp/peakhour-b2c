@@ -42,7 +42,7 @@ let owners = 0; // mounted AuthProviders: each follows other tabs itself
 let stopListening: (() => void) | undefined;
 const subscribers = new Set<() => void>();
 let readers = 0; // mounted headers that show the person
-let cookieSeen = false; // the server saw a session cookie on a page this tab rendered
+let cookieSeen = false; // the server saw a session cookie on a page this tab rendered, or a person was held when the store was emptied
 
 /** Not secret and not a credential: "someone was signed in on this site in this browser". */
 export const SIGNED_IN_MARK = "peakhour:signed-in";
@@ -139,6 +139,9 @@ export function followOtherTabs(): void {
     if (owners > 0) return;
     beginScopeChange();
     clearAllPlanStashes();
+    // ★Read BEFORE the store is emptied, and kept: a person held here may be the only sign of a session (no cookie seen, no mark),
+    // and the header would then offer "Sign in" for good, at once or on the next page that shows them (review of #1223).
+    if (mayHaveSession()) cookieSeen = true;
     forget(EMPTY_SESSION);
     if (readers && mayHaveSession()) void load();
   });

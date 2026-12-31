@@ -273,6 +273,40 @@ describe("a visitor the server saw no session cookie for", () => {
     }
   });
 
+  // Review of #1223: the other tab's event emptied the store before asking whether there may be a session.
+  describe("who signed in since the page was served, with no mark kept", () => {
+    const signInThenDropMark = async () => {
+      session = "out";
+      await show(visitor());
+      session = "in";
+      await show(app());
+      localStorage.removeItem(SIGNED_IN_MARK); // private mode, or storage cleared
+    };
+
+    it("is still shown after another tab switches business", async () => {
+      await signInThenDropMark();
+      await show(visitor());
+      expect(userMenu()).not.toBeNull();
+      const before = calls.length;
+      await otherTabSwitched();
+      await settle();
+      expect(calls.slice(before)).toEqual(["GET /v1/auth/me"]);
+      expect(userMenu()).not.toBeNull();
+    });
+
+    it("is still shown when the switch came while a legal page was up", async () => {
+      await signInThenDropMark();
+      await show(header(true));
+      const before = calls.length;
+      await otherTabSwitched();
+      await settle();
+      expect(calls).toHaveLength(before);
+      await show(visitor());
+      expect(calls.slice(before)).toEqual(["GET /v1/auth/me"]);
+      expect(userMenu()).not.toBeNull();
+    });
+  });
+
   it("drops a mark the api no longer honours after one try", async () => {
     session = "out";
     localStorage.setItem(SIGNED_IN_MARK, "1");
