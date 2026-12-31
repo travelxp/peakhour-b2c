@@ -12,7 +12,7 @@
 import { unstable_cache as cache } from "next/cache";
 import { fmtNum } from "@/lib/number-format";
 import { cache as perRequest } from "react";
-import { holdAfterFailure } from "@/lib/failure-hold";
+import { ApiReadError, createFailureHold } from "@/lib/failure-hold";
 import { SERVER_READ_TIMEOUT_MS } from "@/lib/server-read-timeout";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "";
@@ -39,17 +39,22 @@ export interface PeaksResponse {
   packs: PeakPack[];
 }
 
+const peaksHold = createFailureHold();
+
 async function fetchPeaksOrThrow(country: string): Promise<PeaksResponse> {
-  // ★THROWS on any failure so the cache below never keeps one (2026-12-31
-  // audit; the `lib/catalog` pattern).
-  const res = await fetch(
-    `${API_URL}/v1/platform/peaks?country=${encodeURIComponent(country)}`,
-    { next: { revalidate: 300, tags: ["platform-peaks"] }, signal: AbortSignal.timeout(SERVER_READ_TIMEOUT_MS) },
-  );
-  if (!res.ok) throw new Error(`peaks ${res.status}`);
-  const json = (await res.json()) as { ok?: boolean; data?: PeaksResponse };
-  if (!json.ok || !json.data) throw new Error("peaks malformed response");
-  return { country: json.data.country, packs: json.data.packs ?? [] };
+  // Entered only on a cache miss or refresh, so a hold never hides a cached value.
+  return peaksHold([country], async () => {
+    // ★THROWS on any failure so the cache below never keeps one (2026-12-31
+    // audit; the `lib/catalog` pattern).
+    const res = await fetch(
+      `${API_URL}/v1/platform/peaks?country=${encodeURIComponent(country)}`,
+      { next: { revalidate: 300, tags: ["platform-peaks"] }, signal: AbortSignal.timeout(SERVER_READ_TIMEOUT_MS) },
+    );
+    if (!res.ok) throw new ApiReadError("peaks", res.status);
+    const json = (await res.json()) as { ok?: boolean; data?: PeaksResponse };
+    if (!json.ok || !json.data) throw new Error("peaks malformed response");
+    return { country: json.data.country, packs: json.data.packs ?? [] };
+  });
 }
 
 const getCachedPeaks = cache(fetchPeaksOrThrow, ["platform-peaks"], {
@@ -59,14 +64,17 @@ const getCachedPeaks = cache(fetchPeaksOrThrow, ["platform-peaks"], {
   tags: ["platform-peaks"],
 });
 
-const getPeaksHeld = holdAfterFailure();
-
 /** The country's packs, or `null` when they could not be read. Only a good
- *  response is cached; a failure is retried after `FAILURE_HOLD_MS`.
+ *  response is cached; after a network error or 5xx the API is left alone
+ *  for `FAILURE_HOLD_MS`.
  *  ★`perRequest`: the page and the Header share one read. */
 export const getPeaks = perRequest(async (country: string): Promise<PeaksResponse | null> => {
   if (!API_URL) return null;
-  return getPeaksHeld(country, () => getCachedPeaks(country));
+  try {
+    return await getCachedPeaks(country);
+  } catch {
+    return null;
+  }
 });
 
 /** "$5" / "₹399" — drops trailing .00 but keeps real cents. */

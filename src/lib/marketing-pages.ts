@@ -9,7 +9,9 @@
  * *page* is SSR'd per request; this fetch's data cache is the ISR-equivalent.
  */
 
+import { unstable_cache } from "next/cache";
 import { cache } from "react";
+import { ApiReadError, createFailureHold, FAILURE_HOLD_MS } from "@/lib/failure-hold";
 import { CMS_READ_TIMEOUT_MS } from "@/lib/server-read-timeout";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "";
@@ -130,44 +132,87 @@ function withHost(url: string, host?: string): string {
 }
 
 /**
+ * What a CMS slug can be: `zPagePath` in peakhour-mongodb `mkt_pages.zod` (kebab
+ * segments joined by "/", 2-160 characters), which the collection's validator
+ * enforces, so no published page is outside it. ★Anything else (bot probes such
+ * as /wp-login.php or /.env) is a 404 without asking the API.
+ */
+const CMS_SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*(?:\/[a-z0-9]+(?:-[a-z0-9]+)*)*$/;
+export function isCmsSlug(slug: string): boolean {
+  return slug.length >= 2 && slug.length <= 160 && CMS_SLUG.test(slug);
+}
+
+/** API answers meaning "there is no such page". Every other failure is a failed read. */
+const NO_SUCH_PAGE = [400, 404, 410, 414];
+/** Thrown so "no such page" is not cached: a page just published shows at once. */
+class NoSuchPage extends Error {}
+
+const pageHold = createFailureHold();
+const sitemapHold = createFailureHold();
+const EVERY_PAGE = "*";
+let lastServerError: { key: string; at: number } | undefined;
+
+/**
+ * What to hold after a page read fails. The API unreachable (network, gateway)
+ * holds every page. A 500 may be one broken page, so it holds that page; a second
+ * page failing the same way soon after holds them all.
+ */
+function pagesToHold(key: string, err: unknown): string[] {
+  const status = err instanceof ApiReadError ? err.status : undefined;
+  if (status === undefined || status === 502 || status === 503 || status === 504) return [EVERY_PAGE];
+  const another = lastServerError && lastServerError.key !== key && Date.now() - lastServerError.at < FAILURE_HOLD_MS;
+  lastServerError = { key, at: Date.now() };
+  return another ? [key, EVERY_PAGE] : [key];
+}
+
+/**
  * Fetch a published page by slug (path may be multi-segment) + locale, for the
- * given visitor `host`. Returns null when unconfigured or when the API answers 404
- * (no published page) — the caller renders notFound().
+ * given visitor `host`. Returns null when unconfigured, for a path that is no CMS
+ * slug, or when the API says there is no such page — the caller renders notFound().
  *
- * ★THROWS when the read failed (timeout, network, any other status, a body that
+ * ★THROWS when the read failed (timeout, network, 5xx, 403, 408, 429, a body that
  * is not a page). Until 2026-12-31 those were null too, so an API blip answered a
  * real 404 for a published page and a search engine dropped it. A 5xx is retried.
  *
- * ★`cache()`: generateMetadata and the page both ask. Next stops sharing a fetch
- * between them once it carries a `signal`, so the sharing is done here.
+ * ★`cache()`: generateMetadata and the page both ask, and share one read.
  */
 export const getMarketingPage = cache(async function getMarketingPage(
   slug: string,
   locale = "en",
   host?: string,
 ): Promise<MarketingPage | null> {
-  if (!API_URL) return null;
+  if (!API_URL || !isCmsSlug(slug)) return null;
   // Encode each path segment (keeps "/" separators, but escapes ? # & etc. so a
   // slug segment can't inject into the API query string).
   const encodedSlug = slug.split("/").map(encodeURIComponent).join("/");
-  const res = await fetch(
-    withHost(
-      `${API_URL}/v1/marketing/pages/${encodedSlug}?locale=${encodeURIComponent(locale)}`,
-      host,
-    ),
-    {
-      next: {
-        revalidate: REVALIDATE_SECONDS,
-        tags: ["mkt-pages", `mkt-page:${slug}`],
-      },
-      signal: AbortSignal.timeout(CMS_READ_TIMEOUT_MS),
-    },
+  const url = withHost(
+    `${API_URL}/v1/marketing/pages/${encodedSlug}?locale=${encodeURIComponent(locale)}`,
+    host,
   );
-  if (res.status === 404) return null;
-  if (!res.ok) throw new Error(`marketing page ${res.status}`);
-  const json = (await res.json()) as { ok?: boolean; data?: MarketingPage };
-  if (!json.ok || !json.data) throw new Error("marketing page malformed response");
-  return json.data;
+  // `unstable_cache`, not the fetch cache, so the hold sits behind the cache.
+  const read = unstable_cache(
+    () =>
+      pageHold(
+        [EVERY_PAGE, url],
+        async () => {
+          const res = await fetch(url, { signal: AbortSignal.timeout(CMS_READ_TIMEOUT_MS) });
+          if (NO_SUCH_PAGE.includes(res.status)) throw new NoSuchPage();
+          if (!res.ok) throw new ApiReadError("marketing page", res.status);
+          const json = (await res.json()) as { ok?: boolean; data?: MarketingPage };
+          if (!json.ok || !json.data) throw new Error("marketing page malformed response");
+          return json.data;
+        },
+        (err) => pagesToHold(url, err),
+      ),
+    ["mkt-page", url],
+    { revalidate: REVALIDATE_SECONDS, tags: ["mkt-pages", `mkt-page:${slug}`] },
+  );
+  try {
+    return await read();
+  } catch (err) {
+    if (err instanceof NoSuchPage) return null;
+    throw err;
+  }
 });
 
 /**
@@ -179,12 +224,18 @@ export async function getMarketingSitemapEntries(
   host?: string,
 ): Promise<MarketingSitemapEntry[]> {
   if (!API_URL) return [];
-  const res = await fetch(withHost(`${API_URL}/v1/marketing/pages`, host), {
-    next: { revalidate: REVALIDATE_SECONDS, tags: ["mkt-pages"] },
-    signal: AbortSignal.timeout(CMS_READ_TIMEOUT_MS),
-  });
-  if (!res.ok) throw new Error(`marketing sitemap ${res.status}`);
-  const json = (await res.json()) as { ok?: boolean; data?: { pages?: MarketingSitemapEntry[] } };
-  if (!json.ok || !json.data?.pages) throw new Error("marketing sitemap malformed response");
-  return json.data.pages;
+  const url = withHost(`${API_URL}/v1/marketing/pages`, host);
+  const read = unstable_cache(
+    () =>
+      sitemapHold([url], async () => {
+        const res = await fetch(url, { signal: AbortSignal.timeout(CMS_READ_TIMEOUT_MS) });
+        if (!res.ok) throw new ApiReadError("marketing sitemap", res.status);
+        const json = (await res.json()) as { ok?: boolean; data?: { pages?: MarketingSitemapEntry[] } };
+        if (!json.ok || !json.data?.pages) throw new Error("marketing sitemap malformed response");
+        return json.data.pages;
+      }),
+    ["mkt-sitemap", url],
+    { revalidate: REVALIDATE_SECONDS, tags: ["mkt-pages"] },
+  );
+  return read();
 }

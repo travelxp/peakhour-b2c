@@ -21,7 +21,7 @@
 import { unstable_cache as cache } from "next/cache";
 import { trialCtaLabel } from "./trial-copy";
 import { cache as perRequest } from "react";
-import { holdAfterFailure } from "./failure-hold";
+import { ApiReadError, createFailureHold } from "./failure-hold";
 import { SERVER_READ_TIMEOUT_MS } from "./server-read-timeout";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "";
@@ -80,6 +80,8 @@ export interface ResolvedCatalog {
   platform: PlatformBlock;
 }
 
+const catalogHold = createFailureHold();
+
 /**
  * Inner fetch — THROWS on any failure so the cache layer below never
  * memoizes a failed/null result. A transient API 5xx must not pin the static
@@ -87,14 +89,17 @@ export interface ResolvedCatalog {
  * keeps the failure out of the cache so the next request retries.
  */
 async function fetchCatalogOrThrow(): Promise<ResolvedCatalog> {
-  const res = await fetch(`${API_URL}/v1/platform/catalog`, {
-    next: { revalidate: 120, tags: ["platform-catalog"] },
-    signal: AbortSignal.timeout(SERVER_READ_TIMEOUT_MS),
+  // Entered only on a cache miss or refresh, so a hold never hides a cached value.
+  return catalogHold(["catalog"], async () => {
+    const res = await fetch(`${API_URL}/v1/platform/catalog`, {
+      next: { revalidate: 120, tags: ["platform-catalog"] },
+      signal: AbortSignal.timeout(SERVER_READ_TIMEOUT_MS),
+    });
+    if (!res.ok) throw new ApiReadError("catalog", res.status);
+    const json = (await res.json()) as { ok?: boolean; data?: ResolvedCatalog };
+    if (!json.ok || !json.data) throw new Error("catalog malformed response");
+    return json.data;
   });
-  if (!res.ok) throw new Error(`catalog ${res.status}`);
-  const json = (await res.json()) as { ok?: boolean; data?: ResolvedCatalog };
-  if (!json.ok || !json.data) throw new Error("catalog malformed response");
-  return json.data;
 }
 
 const getCachedCatalog = cache(fetchCatalogOrThrow, ["platform-catalog"], {
@@ -102,17 +107,19 @@ const getCachedCatalog = cache(fetchCatalogOrThrow, ["platform-catalog"], {
   tags: ["platform-catalog"],
 });
 
-const catalogHeld = holdAfterFailure();
-
 /**
  * Public catalog, or `null` when the API is unreachable/unconfigured — callers
  * render the static fallback. Only SUCCESSFUL responses are cached (the inner
- * fn throws on failure), so a transient blip recovers after `FAILURE_HOLD_MS`
- * rather than being pinned for 120s. ★`perRequest`: page and Header share one read.
+ * fn throws on failure), so a transient blip is not pinned for 120s; after a
+ * network error or 5xx the API is left alone for `FAILURE_HOLD_MS`. ★`perRequest`: page and Header share one read.
  */
 export const getPublicCatalog = perRequest(async (): Promise<ResolvedCatalog | null> => {
   if (!API_URL) return null;
-  return catalogHeld("catalog", getCachedCatalog);
+  try {
+    return await getCachedCatalog();
+  } catch {
+    return null;
+  }
 });
 
 /**

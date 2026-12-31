@@ -27,7 +27,7 @@
 
 import { unstable_cache as cache } from "next/cache";
 import { cache as perRequest } from "react";
-import { holdAfterFailure } from "@/lib/failure-hold";
+import { ApiReadError, createFailureHold } from "@/lib/failure-hold";
 import { SERVER_READ_TIMEOUT_MS } from "@/lib/server-read-timeout";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "";
@@ -121,6 +121,8 @@ export interface PricingResponse {
   products: ResolvedProduct[];
 }
 
+const pricingHold = createFailureHold();
+
 /**
  * Cached server fetch — pricing changes infrequently (every supersede
  * via the CMS FormWizard), so a 5-minute revalidate window is plenty.
@@ -128,18 +130,21 @@ export interface PricingResponse {
  * don't share each other's pricing.
  */
 async function fetchPricingOrThrow(country: string): Promise<PricingResponse> {
-  // ★THROWS on any failure, as `lib/catalog` does (2026-12-31 audit): returning
-  // null here let the cache below keep one bad response, and the page had no
-  // prices for 5 minutes.
-  const res = await fetch(
-    `${API_URL}/v1/platform/pricing?country=${encodeURIComponent(country)}`,
-    { next: { revalidate: 300, tags: ["platform-pricing"] }, signal: AbortSignal.timeout(SERVER_READ_TIMEOUT_MS) },
-  );
-  if (!res.ok) throw new Error(`pricing ${res.status}`);
-  const json = (await res.json()) as { ok?: boolean; data?: PricingResponse };
-  if (!json.ok || !json.data) throw new Error("pricing malformed response");
-  // Normalise: API before this PR omits `products` — default to empty array.
-  return { ...json.data, products: json.data.products ?? [] };
+  // Entered only on a cache miss or refresh, so a hold never hides a cached value.
+  return pricingHold([country], async () => {
+    // ★THROWS on any failure, as `lib/catalog` does (2026-12-31 audit): returning
+    // null here let the cache below keep one bad response, and the page had no
+    // prices for 5 minutes.
+    const res = await fetch(
+      `${API_URL}/v1/platform/pricing?country=${encodeURIComponent(country)}`,
+      { next: { revalidate: 300, tags: ["platform-pricing"] }, signal: AbortSignal.timeout(SERVER_READ_TIMEOUT_MS) },
+    );
+    if (!res.ok) throw new ApiReadError("pricing", res.status);
+    const json = (await res.json()) as { ok?: boolean; data?: PricingResponse };
+    if (!json.ok || !json.data) throw new Error("pricing malformed response");
+    // Normalise: API before this PR omits `products` — default to empty array.
+    return { ...json.data, products: json.data.products ?? [] };
+  });
 }
 
 /** The visitor's country for a pricing read: the edge geo header when it is a
@@ -267,14 +272,17 @@ const getCachedPricing = cache(
   { revalidate: 300, tags: ["platform-pricing"] },
 );
 
-const getPricingHeld = holdAfterFailure();
-
 /** The country's prices, or `null` when they could not be read. Only a good
- *  response is cached; a failure is retried after `FAILURE_HOLD_MS`.
+ *  response is cached; after a network error or 5xx the API is left alone
+ *  for `FAILURE_HOLD_MS`.
  *  ★`perRequest`: the page and the Header share one read. */
 export const getPricing = perRequest(async (country: string): Promise<PricingResponse | null> => {
   if (!API_URL) return null;
-  return getPricingHeld(country, () => getCachedPricing(country));
+  try {
+    return await getCachedPricing(country);
+  } catch {
+    return null;
+  }
 });
 
 /**
