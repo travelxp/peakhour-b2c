@@ -54,6 +54,10 @@ const PARENT = /(^|\.)peakhour\.ai$/;
  * Whether the api's session cookies also reach this site's server, so that their absence on a page request means "no session".
  * True for one host (local runs) and for two hosts under peakhour.ai (the api sets the cookies on the parent domain). Anywhere
  * else (a local site on a deployed api, a preview's own domain) the server cannot tell, and the browser has to ask.
+ *
+ * ★THIS DEPENDS ON THE API'S APP_URL. peakhour-api gives the cookies a parent domain only when APP_URL is set (auth/jwt.ts,
+ * deriveCookieOptions); without it they stay on the api's own host. An api deployment without APP_URL therefore makes signed-in
+ * people look signed out on public pages until they open the app. Set on production, preview and development (2026-12-31).
  */
 export function sessionCookiesReach(siteHost: string | null | undefined, apiUrl: string | undefined): boolean {
   const site = (siteHost ?? "").trim().toLowerCase().split(":")[0] ?? "";

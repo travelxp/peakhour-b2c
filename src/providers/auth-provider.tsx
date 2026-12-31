@@ -39,6 +39,7 @@ import {
 } from "@/lib/auth-session";
 import { getSession, ownSession } from "@/lib/session-store";
 import { HeaderSessionContext, type HeaderSession } from "@/providers/header-session-context";
+import { APP_PATH } from "@/providers/app-routes";
 import { installSupportLook, isLooking } from "@/lib/support-look";
 import { Button } from "@/components/ui/button";
 import { DEFAULT_NUMBER_LOCALE, setNumberLocale } from "@/lib/number-format";
@@ -55,7 +56,7 @@ installSupportLook();
 // ★Only on a page of the app. A link to one from a public page is prefetched, which runs this module there, and a signed-out
 // visitor must not be asked who they are for it.
 const publicRead = getSession();
-const onAppPage = typeof window !== "undefined" && /^\/(dashboard|auth|onboarding|claim|reconnect)(\/|$)/.test(window.location.pathname);
+const onAppPage = typeof window !== "undefined" && APP_PATH.test(window.location.pathname);
 if (onAppPage && publicRead.data === undefined && !publicRead.loading) primeMe();
 
 interface AuthState {

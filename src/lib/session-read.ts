@@ -14,8 +14,10 @@ import {
   meShouldRetry,
   reconnectDelay,
 } from "./auth-session";
+import { toast } from "sonner";
+import { ApiError } from "./api";
 import { logout as apiLogout } from "./auth";
-import { beginScopeChange, clearAllPlanStashes } from "./plan-stash";
+import { abortScopeChange, beginScopeChange, clearAllPlanStashes } from "./plan-stash";
 import {
   SIGNED_IN_MARK,
   appOwnsSession,
@@ -40,6 +42,18 @@ let readers = 0; // mounted headers that show the person
 function marked(): boolean {
   try {
     return localStorage.getItem(SIGNED_IN_MARK) === "1";
+  } catch {
+    return false;
+  }
+}
+
+/** False where the mark cannot be kept (private mode, blocked or full storage): another tab's sign-in cannot reach this one. */
+function storageWorks(): boolean {
+  try {
+    const probe = `${SIGNED_IN_MARK}:probe`;
+    localStorage.setItem(probe, "1");
+    localStorage.removeItem(probe);
+    return true;
   } catch {
     return false;
   }
@@ -80,15 +94,16 @@ function stale(): boolean {
   return failed || data === undefined || Date.now() - at > ME_STALE_MS;
 }
 
-/** Read /me if there is no fresh answer. */
-export function ensureSession(): void {
-  if (!getSession().loading && stale() && mayHaveSession()) void load();
+/** Read /me if there is no fresh answer and there may be a session (or `askAnyway`: nothing here can tell). */
+export function ensureSession(askAnyway = false): void {
+  if (!getSession().loading && stale() && (askAnyway || mayHaveSession())) void load();
 }
 
 export const retrySession = (): void => void load();
 
 const onVisible = () => {
-  if (document.visibilityState === "visible" && !appOwnsSession()) ensureSession();
+  // ★Without a working mark a tab coming back asks, as every tab did before: it may have been signed in elsewhere.
+  if (document.visibilityState === "visible" && !appOwnsSession()) ensureSession(!storageWorks());
 };
 
 export function subscribeSession(cb: () => void): () => void {
@@ -111,17 +126,24 @@ export function wantSession(hinted: boolean): () => void {
 }
 
 /** Sign out from a public page. The same order as AuthProvider's logout. */
-export async function endSession(): Promise<"signed-out" | "look-ended"> {
+export async function endSession(): Promise<"signed-out" | "look-ended" | "failed"> {
   // a look has no session to sign out of, and the staff member's own one in other tabs stays
   if (isLooking()) {
     await (await import("./support-look-run")).endLook();
     return "look-ended";
   }
-  beginScopeChange();
+  const scope = beginScopeChange();
   try {
     await apiLogout();
-  } catch {
-    // Best-effort: clear local state regardless
+  } catch (err) {
+    // A 401 is a session already over. Anything else leaves the cookie live, so nothing here may say "signed out" (review of
+    // #1223): the person stays shown, the hints stay, and the answer is marked old so that the next check asks.
+    if (!(err instanceof ApiError && err.status === 401)) {
+      abortScopeChange(scope);
+      setSession({ ...getSession(), at: 0 });
+      toast.error("Couldn't sign out. Please try again.");
+      return "failed";
+    }
   }
   broadcastScopeChange();
   clearAllPlanStashes();

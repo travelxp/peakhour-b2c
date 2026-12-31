@@ -13,6 +13,8 @@ import type { HeaderLabels } from "@/components/shared/header-nav";
 
 vi.hoisted(() => { process.env.NEXT_PUBLIC_API_URL = "http://api.test"; });
 const push = vi.fn();
+const toastError = vi.hoisted(() => vi.fn());
+vi.mock("sonner", () => ({ toast: { error: toastError, success: vi.fn() } }));
 const router = { push };
 vi.mock("next/navigation", () => ({ useRouter: () => router, usePathname: () => "/" }));
 const wait = vi.hoisted(() => ({ reconnectMs: 60_000 }));
@@ -47,6 +49,7 @@ function hold(): () => void {
   held = new Promise<void>((r) => (release = r));
   return release;
 }
+let logoutStatus = 200;
 /** A person with one business and none pinned, until the switch route is called. */
 let unpinned = false;
 const fakeFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -70,6 +73,7 @@ const fakeFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => 
     await gate;
   }
   if (session === "down") return reply(500, { ok: false, error: { code: "X", message: "x" } });
+  if (path === "/v1/auth/logout" && logoutStatus !== 200) return reply(logoutStatus, { ok: false, error: { code: "X", message: "x" } });
   if (path === "/v1/auth/logout") return reply(200, { ok: true, data: {} });
   if (path === "/v1/auth/me" && session === "in") return reply(200, { ok: true, data: ME });
   return reply(401, { ok: false, error: { code: "UNAUTHORIZED", message: "no" } });
@@ -94,6 +98,8 @@ beforeEach(() => {
   calls = [];
   held = null;
   unpinned = false;
+  logoutStatus = 200;
+  toastError.mockReset();
   wait.reconnectMs = 60_000;
   push.mockReset();
   vi.stubGlobal("fetch", fakeFetch);
@@ -379,6 +385,62 @@ describe("one session between public pages and the app", () => {
   });
 });
 
+const signOut = async () => {
+  await act(async () => userMenu()!.click());
+  await act(async () => [...host.querySelectorAll("button")].find((b) => b.textContent === "Sign out")!.click());
+  await settle();
+};
+
+// Review of #1223: the cookie is live until the api says otherwise.
+describe("a sign-out the api did not do", () => {
+  it("keeps the person shown and the hints, says so, and asks again at the next check", async () => {
+    await show(app());
+    await show(header());
+    logoutStatus = 500;
+    await signOut();
+    expect(push).not.toHaveBeenCalled();
+    expect(toastError).toHaveBeenCalledWith("Couldn't sign out. Please try again.");
+    expect(userMenu()).not.toBeNull();
+    expect(localStorage.getItem(SIGNED_IN_MARK)).toBe("1");
+    expect(getQueryClient().getQueryData(["jobs"])).toBe("old business jobs");
+    const before = calls.length;
+    await tabComesBack();
+    await settle();
+    expect(calls.slice(before)).toEqual(["GET /v1/auth/me"]);
+  });
+
+  it("is signed out all the same when the api says the session is already over", async () => {
+    await show(header());
+    logoutStatus = 401;
+    session = "out";
+    await signOut();
+    expect(push).toHaveBeenCalledWith("/auth");
+    expect(userMenu()).toBeNull();
+    expect(toastError).not.toHaveBeenCalled();
+  });
+});
+
+// Review of #1223: with no usable storage the mark cannot say that another tab signed in.
+describe.each([
+  ["cannot be read", { getItem: true, setItem: true }],
+  ["cannot be written", { getItem: false, setItem: true }],
+])("storage that %s", (_name, broken) => {
+  it("asks when the tab comes back, as before, and not on load", async () => {
+    const fail = () => {
+      throw new DOMException("blocked", "SecurityError");
+    };
+    vi.stubGlobal("localStorage", { getItem: broken.getItem ? fail : () => null, setItem: fail, removeItem: fail });
+    session = "out";
+    await show(visitor());
+    expect(calls).toEqual([]);
+    session = "in"; // signed in from another tab
+    await tabComesBack();
+    await settle();
+    expect(calls).toEqual(["GET /v1/auth/me"]);
+    expect(userMenu()).not.toBeNull();
+  });
+});
+
 // Review of #1222: a request primed while the public header's /me was on its way was never consumed (the dashboard is seeded and
 // does not fetch), so the re-read after pinning a business was answered with the state from before the pin.
 describe("entering the dashboard while the header is still reading", () => {
@@ -426,5 +488,15 @@ describe("the dashboard's chunk, prefetched by a link on a public page", () => {
     await import("./auth-provider");
     await settle();
     expect(calls).toEqual([]);
+  });
+});
+
+describe("the dashboard's chunk, loaded on a page of the app", () => {
+  it("reads /me at once", async () => {
+    window.history.replaceState(null, "", "/dashboard");
+    vi.resetModules();
+    await import("./auth-provider");
+    await settle();
+    expect(calls).toEqual(["GET /v1/auth/me"]);
   });
 });
