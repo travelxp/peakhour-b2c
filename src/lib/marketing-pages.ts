@@ -10,7 +10,7 @@
  */
 
 import { cache } from "react";
-import { SERVER_READ_TIMEOUT_MS } from "@/lib/server-read-timeout";
+import { CMS_READ_TIMEOUT_MS } from "@/lib/server-read-timeout";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "";
 const REVALIDATE_SECONDS = 300;
@@ -131,8 +131,12 @@ function withHost(url: string, host?: string): string {
 
 /**
  * Fetch a published page by slug (path may be multi-segment) + locale, for the
- * given visitor `host`. Returns null when unconfigured, 404 (no published page),
- * or on any error — the caller renders notFound().
+ * given visitor `host`. Returns null when unconfigured or when the API answers 404
+ * (no published page) — the caller renders notFound().
+ *
+ * ★THROWS when the read failed (timeout, network, any other status, a body that
+ * is not a page). Until 2026-12-31 those were null too, so an API blip answered a
+ * real 404 for a published page and a search engine dropped it. A 5xx is retried.
  *
  * ★`cache()`: generateMetadata and the page both ask. Next stops sharing a fetch
  * between them once it carries a `signal`, so the sharing is done here.
@@ -146,44 +150,41 @@ export const getMarketingPage = cache(async function getMarketingPage(
   // Encode each path segment (keeps "/" separators, but escapes ? # & etc. so a
   // slug segment can't inject into the API query string).
   const encodedSlug = slug.split("/").map(encodeURIComponent).join("/");
-  try {
-    const res = await fetch(
-      withHost(
-        `${API_URL}/v1/marketing/pages/${encodedSlug}?locale=${encodeURIComponent(locale)}`,
-        host,
-      ),
-      {
-        next: {
-          revalidate: REVALIDATE_SECONDS,
-          tags: ["mkt-pages", `mkt-page:${slug}`],
-        },
-        signal: AbortSignal.timeout(SERVER_READ_TIMEOUT_MS),
+  const res = await fetch(
+    withHost(
+      `${API_URL}/v1/marketing/pages/${encodedSlug}?locale=${encodeURIComponent(locale)}`,
+      host,
+    ),
+    {
+      next: {
+        revalidate: REVALIDATE_SECONDS,
+        tags: ["mkt-pages", `mkt-page:${slug}`],
       },
-    );
-    if (!res.ok) return null;
-    const json = (await res.json()) as { ok?: boolean; data?: MarketingPage };
-    if (!json.ok || !json.data) return null;
-    return json.data;
-  } catch {
-    return null;
-  }
+      signal: AbortSignal.timeout(CMS_READ_TIMEOUT_MS),
+    },
+  );
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`marketing page ${res.status}`);
+  const json = (await res.json()) as { ok?: boolean; data?: MarketingPage };
+  if (!json.ok || !json.data) throw new Error("marketing page malformed response");
+  return json.data;
 });
 
-/** Published pages for the sitemap (for the given visitor `host`); [] on any
- *  failure (sitemap degrades to the code routes). */
+/**
+ * Published pages for the sitemap (for the given visitor `host`); [] when
+ * unconfigured. ★THROWS when the read failed: an empty sitemap tells a search
+ * engine every page is gone (2026-12-31).
+ */
 export async function getMarketingSitemapEntries(
   host?: string,
 ): Promise<MarketingSitemapEntry[]> {
   if (!API_URL) return [];
-  try {
-    const res = await fetch(withHost(`${API_URL}/v1/marketing/pages`, host), {
-      next: { revalidate: REVALIDATE_SECONDS, tags: ["mkt-pages"] },
-      signal: AbortSignal.timeout(SERVER_READ_TIMEOUT_MS),
-    });
-    if (!res.ok) return [];
-    const json = (await res.json()) as { ok?: boolean; data?: { pages?: MarketingSitemapEntry[] } };
-    return json.ok && json.data?.pages ? json.data.pages : [];
-  } catch {
-    return [];
-  }
+  const res = await fetch(withHost(`${API_URL}/v1/marketing/pages`, host), {
+    next: { revalidate: REVALIDATE_SECONDS, tags: ["mkt-pages"] },
+    signal: AbortSignal.timeout(CMS_READ_TIMEOUT_MS),
+  });
+  if (!res.ok) throw new Error(`marketing sitemap ${res.status}`);
+  const json = (await res.json()) as { ok?: boolean; data?: { pages?: MarketingSitemapEntry[] } };
+  if (!json.ok || !json.data?.pages) throw new Error("marketing sitemap malformed response");
+  return json.data.pages;
 }

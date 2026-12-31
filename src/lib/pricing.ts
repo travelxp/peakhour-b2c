@@ -26,6 +26,8 @@
  */
 
 import { unstable_cache as cache } from "next/cache";
+import { cache as perRequest } from "react";
+import { holdAfterFailure } from "@/lib/failure-hold";
 import { SERVER_READ_TIMEOUT_MS } from "@/lib/server-read-timeout";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "";
@@ -265,16 +267,15 @@ const getCachedPricing = cache(
   { revalidate: 300, tags: ["platform-pricing"] },
 );
 
+const getPricingHeld = holdAfterFailure();
+
 /** The country's prices, or `null` when they could not be read. Only a good
- *  response is cached, so the next request after a failure reads again. */
-export async function getPricing(country: string): Promise<PricingResponse | null> {
+ *  response is cached; a failure is retried after `FAILURE_HOLD_MS`.
+ *  ★`perRequest`: the page and the Header share one read. */
+export const getPricing = perRequest(async (country: string): Promise<PricingResponse | null> => {
   if (!API_URL) return null;
-  try {
-    return await getCachedPricing(country);
-  } catch {
-    return null;
-  }
-}
+  return getPricingHeld(country, () => getCachedPricing(country));
+});
 
 /**
  * Format a pricing entry as "₹3,499" or "$49" — leans on the entry's

@@ -20,6 +20,8 @@
 
 import { unstable_cache as cache } from "next/cache";
 import { trialCtaLabel } from "./trial-copy";
+import { cache as perRequest } from "react";
+import { holdAfterFailure } from "./failure-hold";
 import { SERVER_READ_TIMEOUT_MS } from "./server-read-timeout";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "";
@@ -100,20 +102,18 @@ const getCachedCatalog = cache(fetchCatalogOrThrow, ["platform-catalog"], {
   tags: ["platform-catalog"],
 });
 
+const catalogHeld = holdAfterFailure();
+
 /**
  * Public catalog, or `null` when the API is unreachable/unconfigured — callers
  * render the static fallback. Only SUCCESSFUL responses are cached (the inner
- * fn throws on failure), so a transient blip recovers on the next request
- * rather than being pinned for 120s.
+ * fn throws on failure), so a transient blip recovers after `FAILURE_HOLD_MS`
+ * rather than being pinned for 120s. ★`perRequest`: page and Header share one read.
  */
-export async function getPublicCatalog(): Promise<ResolvedCatalog | null> {
+export const getPublicCatalog = perRequest(async (): Promise<ResolvedCatalog | null> => {
   if (!API_URL) return null;
-  try {
-    return await getCachedCatalog();
-  } catch {
-    return null;
-  }
-}
+  return catalogHeld("catalog", getCachedCatalog);
+});
 
 /**
  * Statuses the public grid may advertise. An ALLOW-list, not a deny-list, so a

@@ -1,6 +1,8 @@
-// The four server reads behind the public pages (2026-12-31 audit): a failed read
-// is not cached, a slow one is given up after SERVER_READ_TIMEOUT_MS, and a good
-// one is cached as before.
+// The server reads behind the public pages (2026-12-31 audit): a failed read is
+// never cached and is retried after FAILURE_HOLD_MS, a slow one is given up, a good
+// one is cached as before, and a CMS read that fails is never a missing page.
+import { createRequire } from "node:module";
+import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /** Stand-in for unstable_cache honouring its contract: a RESOLVED value is kept
@@ -53,16 +55,16 @@ const cached = [
   },
 ];
 
-const uncached = [
+const cms = [
   {
     name: "getMarketingPage",
     read: async () => (await import("./marketing-pages")).getMarketingPage("guides/x", "en", "site.test"),
-    fallback: null as unknown,
+    good: { slug: "guides/x" },
   },
   {
     name: "getMarketingSitemapEntries",
     read: async () => (await import("./marketing-pages")).getMarketingSitemapEntries(),
-    fallback: [] as unknown,
+    good: { pages: [{ slug: "guides/x", locale: "en" }] },
   },
 ];
 
@@ -87,41 +89,119 @@ afterEach(() => {
   vi.doUnmock("react");
 });
 
+/** Start a read against an api that never answers, and check when it gives up. */
+async function givesUpAt(limit: number, read: () => Promise<unknown>) {
+  let calls = 0;
+  vi.stubGlobal("fetch", vi.fn((u: string, i?: RequestInit) => (calls++, hung(u, i))));
+  await import("./pricing"); // load the modules on real timers
+  await import("./peaks");
+  await import("./catalog");
+  await import("./marketing-pages");
+  vi.useFakeTimers();
+  let settled: { value?: unknown; error?: unknown } | undefined;
+  void read().then(
+    (value) => (settled = { value }),
+    (error) => (settled = { error }),
+  );
+  await vi.waitFor(() => expect(calls).toBe(1));
+  await vi.advanceTimersByTimeAsync(limit - 1_000);
+  expect(settled).toBeUndefined();
+  await vi.advanceTimersByTimeAsync(1_000);
+  return settled!;
+}
+
 describe.each(cached)("$name", ({ read, url, good }) => {
-  it.each(failures)("returns null on %s and reads again next time", async (_label, fail) => {
-    const fetchMock = vi.fn().mockImplementationOnce(fail).mockImplementation(async () => json({ ok: true, data: good }));
+  const answers = async () => json({ ok: true, data: good });
+
+  it.each(failures)("returns null on %s, holds 20 s, then reads again", async (_label, fail) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const fetchMock = vi.fn().mockImplementationOnce(fail).mockImplementation(answers);
     vi.stubGlobal("fetch", fetchMock);
     await expect(read()).resolves.toBeNull();
+    vi.advanceTimersByTime(19_999);
+    await expect(read()).resolves.toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(1);
     await expect(read()).resolves.toEqual(good);
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it("keeps a good response", async () => {
-    const fetchMock = vi.fn(async () => json({ ok: true, data: good }));
+    const fetchMock = vi.fn(answers);
     vi.stubGlobal("fetch", fetchMock);
     await read();
     await expect(read()).resolves.toEqual(good);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(fetchMock).toHaveBeenCalledWith(url, expect.anything());
   });
+
+  it("gives up after 5 s and answers null", async () => {
+    await expect(givesUpAt(5_000, read)).resolves.toEqual({ value: null });
+  });
+
+  it("two reads in one request make one call (the real React cache)", async () => {
+    // React's server build, where cache() is real; `dispatcher` stands in for the renderer's per-request one.
+    const react = createRequire(import.meta.url)(path.resolve("node_modules/react/cjs/react.react-server.development.js"));
+    const perRequest = new Map<unknown, unknown>();
+    react.__SERVER_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE.A = {
+      getCacheForType: (make: () => unknown) => perRequest.get(make) ?? perRequest.set(make, make()).get(make),
+    };
+    vi.doMock("react", () => react);
+    // Fails, so neither the data cache nor the hold can be what shares it.
+    const fetchMock = vi.fn(async () => json({ ok: false }, 503));
+    vi.stubGlobal("fetch", fetchMock);
+    await Promise.all([read(), read()]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
 });
 
-describe.each([...cached.map((c) => ({ ...c, fallback: null as unknown })), ...uncached])("$name, hung api", ({ read, fallback }) => {
-  it("answers with the fallback after 5 s, not before", async () => {
-    let calls = 0;
-    vi.stubGlobal("fetch", vi.fn((u: string, i?: RequestInit) => (calls++, hung(u, i))));
-    await import("./pricing");
-    await import("./peaks");
-    await import("./catalog");
-    await import("./marketing-pages");
-    vi.useFakeTimers();
-    let settled: { value: unknown } | undefined;
-    void read().then((value) => (settled = { value }));
-    await vi.waitFor(() => expect(calls).toBe(1));
-    await vi.advanceTimersByTimeAsync(4_000);
-    expect(settled).toBeUndefined();
-    await vi.advanceTimersByTimeAsync(1_000);
-    expect(settled).toEqual({ value: fallback });
+describe("failure hold", () => {
+  it("a success clears it, and a late failure after a success starts none", async () => {
+    const { holdAfterFailure } = await import("./failure-hold");
+    const read = holdAfterFailure();
+    const down = async () => Promise.reject(new Error("down"));
+    let fail!: (e: Error) => void;
+    const slow = read("IN", () => new Promise<string>((_r, reject) => (fail = reject)));
+    await expect(read("IN", async () => "ok")).resolves.toBe("ok");
+    fail(new Error("late"));
+    await expect(slow).resolves.toBeNull();
+    await expect(read("IN", async () => "still read")).resolves.toBe("still read");
+    await expect(read("IN", down)).resolves.toBeNull();
+    await expect(read("US", async () => "other key")).resolves.toBe("other key");
+  });
+});
+
+describe.each(cms)("$name", ({ read, good }) => {
+  it.each(failures)("throws on %s, and reads again next time", async (_label, fail) => {
+    const fetchMock = vi.fn().mockImplementationOnce(fail).mockImplementation(async () => json({ ok: true, data: good }));
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(read()).rejects.toThrow();
+    await expect(read()).resolves.toBeTruthy();
+  });
+
+  it("waits 15 s, then throws", async () => {
+    await expect(givesUpAt(15_000, read)).resolves.toMatchObject({ error: { name: "TimeoutError" } });
+  });
+});
+
+describe("a CMS page the api does not have", () => {
+  it("is null on its 404 (the only case that renders not-found)", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => json({ ok: false }, 404)));
+    const { getMarketingPage } = await import("./marketing-pages");
+    await expect(getMarketingPage("guides/gone", "en", "site.test")).resolves.toBeNull();
+  });
+});
+
+describe("sitemaps while the CMS read fails", () => {
+  it("cms.xml throws (a 5xx), and the index still lists every sitemap", async () => {
+    vi.stubEnv("VERCEL_ENV", "production");
+    vi.stubEnv("COMING_SOON", "false");
+    vi.stubGlobal("fetch", vi.fn(async () => json({ ok: false }, 503)));
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { GET } = await import("@/app/sitemaps/[name]/route");
+    await expect(GET(new Request("http://x"), { params: Promise.resolve({ name: "cms.xml" }) })).rejects.toThrow("503");
+    const { sitemapIndexNames } = await import("./seo/sitemap");
+    await expect(sitemapIndexNames()).resolves.toEqual(["core", "shopify", "features", "integrations", "cms"]);
   });
 });
 

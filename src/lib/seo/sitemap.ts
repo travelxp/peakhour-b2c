@@ -64,7 +64,7 @@ export async function sitemapEntries(name: SitemapName, env: Env = process.env):
   if (name === "cms") {
     if (gated) return [];
     // The PLATFORM site's sitemap (SITE.url): no visitor-host forwarding. A per-tenant sitemap is a follow-up for
-    // when b2c serves customer custom domains. Degrades to [] if the API is down.
+    // when b2c serves customer custom domains. ★Throws if the read failed, so /sitemaps/cms.xml answers 5xx.
     return (await getMarketingSitemapEntries()).map((e) => {
       const lastModified = iso(e.updatedAt);
       return { url: `${base()}/${e.slug}`, ...(lastModified ? { lastModified } : {}) };
@@ -94,8 +94,19 @@ export async function sitemapEntries(name: SitemapName, env: Env = process.env):
 
 /** The names the index lists: the non-empty ones, so a crawler is never sent to an empty file. */
 export async function sitemapIndexNames(env: Env = process.env): Promise<SitemapName[]> {
-  const sizes = await Promise.all(SITEMAP_NAMES.map(async (name) => (await sitemapEntries(name, env)).length));
-  return SITEMAP_NAMES.filter((_, i) => sizes[i] > 0);
+  const listed = await Promise.all(
+    SITEMAP_NAMES.map(async (name) => {
+      try {
+        return (await sitemapEntries(name, env)).length > 0;
+      } catch (err) {
+        if (name !== "cms") throw err;
+        // ★A failed CMS read keeps cms.xml listed (it answers 5xx itself) and never takes the other sitemaps down.
+        console.warn("[sitemap] CMS pages could not be read", err);
+        return true;
+      }
+    }),
+  );
+  return SITEMAP_NAMES.filter((_, i) => listed[i]);
 }
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");

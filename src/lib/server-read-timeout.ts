@@ -8,3 +8,9 @@
  * the background, so this bounds the reads a visitor is actually waiting on.
  */
 export const SERVER_READ_TIMEOUT_MS = 5_000;
+
+/**
+ * The limit for a CMS page and the CMS sitemap. These have no fallback: a failed
+ * read answers 5xx, so a slow page is better than an error page.
+ */
+export const CMS_READ_TIMEOUT_MS = 15_000;

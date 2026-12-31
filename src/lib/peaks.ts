@@ -11,6 +11,8 @@
 
 import { unstable_cache as cache } from "next/cache";
 import { fmtNum } from "@/lib/number-format";
+import { cache as perRequest } from "react";
+import { holdAfterFailure } from "@/lib/failure-hold";
 import { SERVER_READ_TIMEOUT_MS } from "@/lib/server-read-timeout";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "";
@@ -57,16 +59,15 @@ const getCachedPeaks = cache(fetchPeaksOrThrow, ["platform-peaks"], {
   tags: ["platform-peaks"],
 });
 
+const getPeaksHeld = holdAfterFailure();
+
 /** The country's packs, or `null` when they could not be read. Only a good
- *  response is cached. */
-export async function getPeaks(country: string): Promise<PeaksResponse | null> {
+ *  response is cached; a failure is retried after `FAILURE_HOLD_MS`.
+ *  ★`perRequest`: the page and the Header share one read. */
+export const getPeaks = perRequest(async (country: string): Promise<PeaksResponse | null> => {
   if (!API_URL) return null;
-  try {
-    return await getCachedPeaks(country);
-  } catch {
-    return null;
-  }
-}
+  return getPeaksHeld(country, () => getCachedPeaks(country));
+});
 
 /** "$5" / "₹399" — drops trailing .00 but keeps real cents. */
 export function formatPackPrice(p: PeakPack): string {
