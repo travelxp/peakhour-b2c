@@ -1,6 +1,7 @@
 import { cookies, headers } from "next/headers";
 import { getLocale, getTranslations } from "next-intl/server";
-import { hasSessionCookie } from "@/lib/auth-cookies";
+import { hasSessionCookie, sessionCookiesReach } from "@/lib/auth-cookies";
+import { API_BASE_URL } from "@/lib/api";
 import { getPublicCatalog, signupCta } from "@/lib/catalog";
 import { marketingTrialDays } from "@/lib/pricing";
 import { HeaderNav, type HeaderCta, type HeaderLabels } from "@/components/shared/header-nav";
@@ -85,5 +86,8 @@ export async function Header({ minimal = false }: { minimal?: boolean } = {}) {
   const languageSwitcher = options.length > 0 ? <LanguageSwitcher options={options} /> : null;
   // So a signed-in person's first paint already has the account button, not "Sign in" and then a swap.
   const sessionHint = hasSessionCookie(h.get("host"), (name) => jar.get(name)?.value);
-  return <HeaderNav minimal={false} cta={cta} labels={labels} languageSwitcher={languageSwitcher} sessionHint={sessionHint} />;
+  // ★A visitor with no session cookie asks the api nothing (audit 2026-12-31: every one of them made a failing /me and refresh).
+  // Where the cookies cannot reach this server, their absence says nothing, so the browser asks as before.
+  const askSession = sessionHint || !sessionCookiesReach(h.get("host"), API_BASE_URL);
+  return <HeaderNav minimal={false} cta={cta} labels={labels} languageSwitcher={languageSwitcher} sessionHint={sessionHint} askSession={askSession} />;
 }

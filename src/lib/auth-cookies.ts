@@ -47,3 +47,21 @@ export function b2cRefreshCookieName(host: string | null | undefined): string {
 export function hasSessionCookie(host: string | null | undefined, get: (name: string) => string | undefined): boolean {
   return !!get(b2cAccessCookieName(host)) || !!get(b2cRefreshCookieName(host));
 }
+
+const PARENT = /(^|\.)peakhour\.ai$/;
+
+/**
+ * Whether the api's session cookies also reach this site's server, so that their absence on a page request means "no session".
+ * True for one host (local runs) and for two hosts under peakhour.ai (the api sets the cookies on the parent domain). Anywhere
+ * else (a local site on a deployed api, a preview's own domain) the server cannot tell, and the browser has to ask.
+ */
+export function sessionCookiesReach(siteHost: string | null | undefined, apiUrl: string | undefined): boolean {
+  const site = (siteHost ?? "").trim().toLowerCase().split(":")[0] ?? "";
+  let api = "";
+  try {
+    api = new URL(apiUrl ?? "").hostname.toLowerCase();
+  } catch {
+    return false;
+  }
+  return !!site && (site === api || (PARENT.test(site) && PARENT.test(api)));
+}

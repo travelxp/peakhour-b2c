@@ -83,6 +83,8 @@ export interface HeaderCta {
  * @param labels The header's strings for the request's locale.
  * @param languageSwitcher The LanguageSwitcher, when more than one locale is published; it replaces the static English chip.
  * @param sessionHint The request carried a session cookie (header.tsx): draw the account button until /me answers.
+ * @param askSession False when the server knows the request has no session: the browser then asks only if it knows better
+ *   (lib/session-store.ts).
  */
 export function HeaderNav({
   minimal = false,
@@ -90,12 +92,14 @@ export function HeaderNav({
   labels,
   languageSwitcher,
   sessionHint = false,
+  askSession = true,
 }: {
   minimal?: boolean;
   cta: HeaderCta;
   labels: HeaderLabels;
   languageSwitcher?: React.ReactNode;
   sessionHint?: boolean;
+  askSession?: boolean;
 }) {
   const pathname = usePathname();
   const isAuthPage = pathname?.startsWith("/auth");
@@ -103,7 +107,7 @@ export function HeaderNav({
   const isOnboarding = pathname?.startsWith("/onboarding");
   const [menuOpen, setMenuOpen] = useState(false);
   // ★The legal pages' header (`minimal`) shows nothing about the person, so it does not ask who they are.
-  const { user, isAuthenticated, isLoading, isSessionUnknown, logout, reconnecting, retrying, retry } = useHeaderSession(!minimal);
+  const { user, isAuthenticated, isLoading, isSessionUnknown, logout, reconnecting, retrying, retry } = useHeaderSession(!minimal, askSession);
   const signedIn = !isLoading && isAuthenticated && user ? user : null;
   // ★No "Sign in" first and avatar later (owner, 2026-12-28: the menu flickered on auto sign-in). Until /me answers, a
   // visitor with a session cookie keeps the account button; only a real "signed out" answer swaps it.

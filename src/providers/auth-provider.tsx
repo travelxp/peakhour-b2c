@@ -52,8 +52,11 @@ import { abortScopeChange, beginScopeChange, clearAllPlanStashes } from "@/lib/p
 installSupportLook();
 // ★Not when a public page has read /me or is reading it: the chunk then loads on a client navigation, the query is seeded from that
 // answer, and an early request left unconsumed would answer a later re-read (after a business is pinned) with the state before it.
+// ★Only on a page of the app. A link to one from a public page is prefetched, which runs this module there, and a signed-out
+// visitor must not be asked who they are for it.
 const publicRead = getSession();
-if (publicRead.data === undefined && !publicRead.loading) primeMe();
+const onAppPage = typeof window !== "undefined" && /^\/(dashboard|auth|onboarding|claim|reconnect)(\/|$)/.test(window.location.pathname);
+if (onAppPage && publicRead.data === undefined && !publicRead.loading) primeMe();
 
 interface AuthState {
   user: AuthUser | null;

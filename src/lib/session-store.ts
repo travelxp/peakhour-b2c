@@ -5,6 +5,9 @@
  * ★ONE ANSWER, TWO READERS. The app's query cache writes every /me answer here and is seeded from here
  * (providers/query-provider.tsx), so moving between a public page and the app asks nothing twice.
  * ★The retry, reconnect and staleness rules are lib/auth-session's: change them there, not here.
+ * ★A visitor with no session asks nothing (step 2 of the same audit). The session cookies are httpOnly, so what says "there may be
+ * one" is: the server having seen a cookie on this page request, a mark any tab of this site leaves once /me names a person, a
+ * person already held here, or a support look. All are hints only; /me still gives the answer.
  */
 import {
   ME_STALE_MS,
@@ -39,6 +42,29 @@ let owners = 0; // mounted AuthProviders: each follows other tabs itself
 let stopListening: (() => void) | undefined;
 const subscribers = new Set<() => void>();
 let readers = 0; // mounted headers that show the person
+let cookieSeen = false; // the server saw a session cookie on a page this tab rendered
+
+/** Not secret and not a credential: "someone was signed in on this site in this browser". */
+export const SIGNED_IN_MARK = "peakhour:signed-in";
+
+function mark(data: MeResponse | null): void {
+  try {
+    if (data) localStorage.setItem(SIGNED_IN_MARK, "1");
+    else localStorage.removeItem(SIGNED_IN_MARK);
+  } catch {
+    // private mode: the next page request's cookie still says it
+  }
+}
+
+function marked(): boolean {
+  try {
+    return localStorage.getItem(SIGNED_IN_MARK) === "1";
+  } catch {
+    return false;
+  }
+}
+
+const mayHaveSession = (): boolean => cookieSeen || !!snapshot.data || marked() || isLooking();
 const forgetters = new Set<() => void>();
 
 function set(next: SessionSnapshot): void {
@@ -50,6 +76,7 @@ export const getSession = (): SessionSnapshot => snapshot;
 
 /** An answer the app's query cache holds. */
 export function writeSession(data: MeResponse | null, at: number): void {
+  mark(data);
   if (data === snapshot.data && at === snapshot.at && !snapshot.failed) return;
   clearTimeout(timer);
   generation++;
@@ -68,6 +95,7 @@ async function load(): Promise<void> {
       failures = 0;
       // As AuthProvider does: signed out means no unsaved plan edit stays for the next person in this tab.
       if (data === null) clearAllPlanStashes();
+      mark(data);
       set({ data, at: Date.now(), failed: false, loading: false });
       return;
     } catch (err) {
@@ -88,7 +116,7 @@ const stale = (): boolean => snapshot.failed || snapshot.data === undefined || D
 
 /** Read /me if there is no fresh answer. */
 export function ensureSession(): void {
-  if (!snapshot.loading && stale()) void load();
+  if (!snapshot.loading && stale() && mayHaveSession()) void load();
 }
 
 export const retrySession = (): void => void load();
@@ -112,7 +140,7 @@ export function followOtherTabs(): void {
     beginScopeChange();
     clearAllPlanStashes();
     forget(EMPTY_SESSION);
-    if (readers) void load();
+    if (readers && mayHaveSession()) void load();
   });
 }
 
@@ -140,7 +168,8 @@ export function subscribeSession(cb: () => void): () => void {
  * A mounted header that shows the person. ★Only these may cause a read: the legal pages' header subscribes too (it is the same
  * component) and shows nothing, so neither a tab coming back, another tab's switch nor a reconnect asks /me for it.
  */
-export function wantSession(): () => void {
+export function wantSession(hinted: boolean): () => void {
+  if (hinted) cookieSeen = true;
   if (!readers++) window.addEventListener("visibilitychange", onVisible);
   return () => {
     if (--readers) return;
@@ -164,6 +193,8 @@ export async function endSession(): Promise<"signed-out" | "look-ended"> {
   }
   broadcastScopeChange();
   clearAllPlanStashes();
+  cookieSeen = false;
+  mark(null);
   forget({ data: null, at: Date.now(), failed: false, loading: false });
   return "signed-out";
 }
@@ -175,6 +206,7 @@ export function resetSessionStore(): void {
   failures = 0;
   owners = 0;
   readers = 0;
+  cookieSeen = false;
   if (typeof window !== "undefined") window.removeEventListener("visibilitychange", onVisible);
   stopListening?.();
   stopListening = undefined;

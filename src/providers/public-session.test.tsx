@@ -23,8 +23,9 @@ vi.mock("@/lib/auth-session", async (orig) => ({
 }));
 
 import { ME_KEY, broadcastScopeChange, fetchMe, primeMe, resetEarlyMe, SCOPE_CHANNEL } from "@/lib/auth-session";
-import { getSession, resetSessionStore, writeSession } from "@/lib/session-store";
+import { getSession, resetSessionStore, writeSession, SIGNED_IN_MARK } from "@/lib/session-store";
 import { HeaderNav } from "@/components/shared/header-nav";
+import { resetSupportLook } from "@/lib/support-look";
 import { QueryProvider, getQueryClient, resetQueryClient } from "./query-provider";
 
 const ME = {
@@ -96,9 +97,16 @@ beforeEach(() => {
   wait.reconnectMs = 60_000;
   push.mockReset();
   vi.stubGlobal("fetch", fakeFetch);
+  const stored = new Map<string, string>(); // Node's own localStorage global hides jsdom's
+  vi.stubGlobal("localStorage", {
+    getItem: (k: string) => stored.get(k) ?? null,
+    setItem: (k: string, v: string) => void stored.set(k, v),
+    removeItem: (k: string) => void stored.delete(k),
+  });
   resetEarlyMe();
   resetSessionStore();
   resetQueryClient();
+  window.history.replaceState(null, "", "/");
   host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
 });
@@ -211,6 +219,69 @@ describe("a legal page asks nothing, whatever happens", () => {
   });
 });
 
+const visitor = () => <HeaderNav cta={{ label: "Join", href: "/auth" }} labels={labels} askSession={false} />;
+
+// Step 2: a signed-out visitor made a failing /me and refresh on every public page.
+describe("a visitor the server saw no session cookie for", () => {
+  it("is offered Sign in and asks nothing, then or when the tab comes back or another tab switches", async () => {
+    session = "out";
+    await show(visitor());
+    await tabComesBack();
+    await otherTabSwitched();
+    await settle();
+    expect(calls).toEqual([]);
+    expect(host.textContent).toContain("Sign in");
+  });
+
+  it("asks once the person signs in in another tab of this site", async () => {
+    await show(visitor());
+    localStorage.setItem(SIGNED_IN_MARK, "1"); // what that tab's session store leaves
+    await tabComesBack();
+    await settle();
+    expect(calls).toEqual(["GET /v1/auth/me"]);
+    expect(userMenu()).not.toBeNull();
+  });
+
+  it("asks when a later page request carries the cookie", async () => {
+    await show(visitor());
+    await show(header());
+    expect(calls).toEqual(["GET /v1/auth/me"]);
+  });
+
+  it("leaves the mark when the app names a person, and drops it on sign-out", async () => {
+    await show(app());
+    expect(localStorage.getItem(SIGNED_IN_MARK)).toBe("1");
+    await show(visitor());
+    expect(userMenu()).not.toBeNull(); // held from the app, whatever the server saw
+    await act(async () => userMenu()!.click());
+    await act(async () => [...host.querySelectorAll("button")].find((b) => b.textContent === "Sign out")!.click());
+    await settle();
+    expect(localStorage.getItem(SIGNED_IN_MARK)).toBeNull();
+    const before = calls.length;
+    await tabComesBack();
+    await settle();
+    expect(calls).toHaveLength(before);
+  });
+
+  it("still asks in a tab where support is looking at a merchant (no cookie of its own)", async () => {
+    resetSupportLook({ phase: "on", info: null });
+    try {
+      await show(visitor());
+      expect(calls).toEqual(["GET /v1/auth/me"]);
+    } finally {
+      resetSupportLook();
+    }
+  });
+
+  it("drops a mark the api no longer honours after one try", async () => {
+    session = "out";
+    localStorage.setItem(SIGNED_IN_MARK, "1");
+    await show(visitor());
+    expect(calls).toEqual(["GET /v1/auth/me", "POST /v1/auth/refresh"]);
+    expect(localStorage.getItem(SIGNED_IN_MARK)).toBeNull();
+  });
+});
+
 function AppPage() {
   const me = useQuery({ queryKey: ME_KEY, queryFn: fetchMe, staleTime: 60_000 });
   const scoped = useQuery({ queryKey: ["jobs"], queryFn: async () => "old business jobs", staleTime: 60_000 });
@@ -278,6 +349,7 @@ describe("entering the dashboard while the header is still reading", () => {
     unpinned = true;
     const release = hold();
     await act(async () => root.render(header()));
+    window.history.replaceState(null, "", "/dashboard");
     // the dashboard's chunk arrives now; importing it for the first time runs its module-level early read
     const { AuthProvider, useAuth } = await import("./auth-provider");
     await settle();
@@ -307,5 +379,15 @@ describe("entering the dashboard while the header is still reading", () => {
     getQueryClient();
     await fetchMe();
     expect(calls).toEqual(["GET /v1/auth/me", "GET /v1/auth/me"]);
+  });
+});
+
+// Last in the file: it resets the module registry.
+describe("the dashboard's chunk, prefetched by a link on a public page", () => {
+  it("asks nothing", async () => {
+    vi.resetModules();
+    await import("./auth-provider");
+    await settle();
+    expect(calls).toEqual([]);
   });
 });
