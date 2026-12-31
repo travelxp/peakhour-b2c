@@ -1,4 +1,5 @@
 import type { ContentChannelKey } from "@/lib/content-console";
+import { csvCell } from "@/lib/csv-cell";
 
 /** One published post with the numbers its channel shares. `null` means the channel did not share it (never 0). */
 export interface PostRow {
@@ -34,22 +35,16 @@ export function bestPosts(posts: readonly PostRow[], n: number): PostRow[] {
     .slice(0, n);
 }
 
-const cell = (v: string | number | null | undefined): string => {
-  if (v === null || v === undefined) return "";
-  const s = String(v);
-  return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-};
-
 /** CSV for "Download CSV": channel totals, a blank line, then the posts. A figure that was not shared is an empty cell, never 0. */
 export function resultsCsv(
   channels: ReadonlyArray<{ channel: string; views: number | null; engagements: number | null; followers: number | null }>,
   posts: readonly PostRow[],
 ): string {
-  const lines: string[] = [["Channel", "Followers", "Views", "Engagements"].join(",")];
-  for (const c of channels) lines.push([c.channel, c.followers, c.views, c.engagements].map(cell).join(","));
+  const lines: string[] = [["Channel", "Followers", "Views", "Engagements"].map(csvCell).join(",")];
+  for (const c of channels) lines.push([c.channel, c.followers, c.views, c.engagements].map(csvCell).join(","));
   lines.push("");
-  lines.push(["Post", "Channel", "Published", "Views", "Engagements"].join(","));
-  for (const p of posts) lines.push([p.title.replace(/\s+/g, " ").trim(), p.channel, p.publishedAt?.slice(0, 10) ?? "", p.views, p.engagements].map(cell).join(","));
+  lines.push(["Post", "Channel", "Published", "Views", "Engagements"].map(csvCell).join(","));
+  for (const p of posts) lines.push([p.title.replace(/\s+/g, " ").trim(), p.channel, p.publishedAt?.slice(0, 10) ?? "", p.views, p.engagements].map(csvCell).join(","));
   return lines.join("\n");
 }
 

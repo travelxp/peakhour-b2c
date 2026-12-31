@@ -50,9 +50,9 @@ describe("download this table", () => {
   });
   it("quotes commas and quotes, and never lets a typed search run as a formula", () => {
     expect(csvCell('a, "b"')).toBe('"a, ""b"""');
-    expect(csvCell("=HYPERLINK(1)")).toBe("'=HYPERLINK(1)");
-    expect(csvCell("-1+1")).toBe("'-1+1");
-    expect(csvCell("plain")).toBe("plain");
+    expect(csvCell("=HYPERLINK(1)")).toBe(`"'=HYPERLINK(1)"`);
+    expect(csvCell("-1+1")).toBe(`"'-1+1"`);
+    expect(csvCell("plain")).toBe('"plain"');
   });
 });
 

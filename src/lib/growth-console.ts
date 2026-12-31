@@ -1,4 +1,5 @@
 import { formatDayRange } from "@/lib/home-v2";
+import { csvCell } from "@/lib/csv-cell";
 import type { AdPlatform, CampaignGoalKey, ChannelsResponse, DecisionView, Figure, HomeResponse, HomeWindowKey, Money, WindowRange } from "@/lib/api/growth-v2";
 import type { CampaignPlan, PlanGoalKey } from "@/lib/api/campaign-plan";
 import { PLAN_APPS } from "@/lib/api/campaign-plan";
@@ -442,8 +443,6 @@ export function spendConfirmLabel(c: ReturnType<typeof spendCommitment>): string
 
 // -- CSV ---------------------------------------------------------------------------------------------
 
-const csvCell = (v: string) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
-
 /**
  * The visible campaigns as CSV text (what "Download CSV" saves): the table's columns, each in its own unit, following the same outcome branch as `campaignCells` (a plan that counts bookings,
  * calls or installs saves THOSE and their cost, never orders). An absent figure is empty, never 0. The daily budget column is empty for a campaign that is not managed here.
@@ -454,7 +453,7 @@ export function campaignsCsv(rows: readonly CampaignRow[], planCurrency = "", pl
   const head = ["Campaign", "Channel", "Goal", "Status", "Currency", "Ad spend", "Daily budget", "Sales", countHeader, "Leads", "Return", "Cost per result", "Cost per result unit"];
   const num = (f: Money | Figure | undefined) => {
     const v = figureValue(f);
-    return v === undefined ? "" : String(v);
+    return v === undefined ? null : v;
   };
   const body = rows.map((c) => {
     const lead = c.goal?.key === "leads";
@@ -467,16 +466,17 @@ export function campaignsCsv(rows: readonly CampaignRow[], planCurrency = "", pl
       statusWord(c),
       moneyCurrency(c.spend) || planCurrency,
       num(c.spend),
-      c.managed === false || c.waiting ? "" : num(c.dailyBudget),
-      lead ? "" : num(c.sales),
-      lead ? "" : num(count),
-      lead ? num(c.leads) : "",
-      lead ? "" : num(c.roas),
-      other?.metric === "roas" && !lead ? "" : num(cost),
+      c.managed === false || c.waiting ? null : num(c.dailyBudget),
+      lead ? null : num(c.sales),
+      lead ? null : num(count),
+      lead ? num(c.leads) : null,
+      lead ? null : num(c.roas),
+      other?.metric === "roas" && !lead ? null : num(cost),
       lead ? "lead" : other?.metric === "roas" ? "" : other ? unitFor(other.kind).one : "order",
     ];
   });
-  return [head, ...body].map((r) => r.map((x) => csvCell(String(x))).join(",")).join("\n");
+  // ★Figures go in as numbers: csvCell guards text only, so a negative figure stays one.
+  return [head, ...body].map((r) => r.map(csvCell).join(",")).join("\n");
 }
 
 // -- What's working ----------------------------------------------------------------------------------------
