@@ -10,7 +10,9 @@ const push = vi.fn();
 let path = "/dashboard";
 const toastSuccess = vi.fn();
 vi.mock("sonner", () => ({ toast: { success: (m: string) => toastSuccess(m) } }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push }), usePathname: () => path }));
+const router = { push }; // one object, as the app router's useRouter() returns
+const pathReads = vi.fn();
+vi.mock("next/navigation", () => ({ useRouter: () => router, usePathname: () => { pathReads(); return path; } }));
 vi.mock("@/lib/auth", () => ({
   getMe: vi.fn(() => new Promise(() => {})), // module-eval primeMe() calls it once; never settles
   logout: vi.fn(),
@@ -352,6 +354,118 @@ describe("AuthProvider", () => {
         expect(Object.keys(sessionStorage).filter((k) => k.startsWith("plan-unsaved:"))).toEqual([]);
         expect(sessionStorage.getItem("other-key")).toBe("keep");
       }
+    });
+  });
+
+  describe("the context value is stable between renders (audit 2026-12-31)", () => {
+    let renders = 0;
+    let value: Auth;
+    function Counter() {
+      const auth = useAuth();
+      useEffect(() => {
+        renders++;
+        value = auth;
+      });
+      return null;
+    }
+    // ★The SAME element every time: a new one would re-render for its own sake and the count would prove nothing.
+    const counter = <Counter />;
+    const counted = () => (
+      <QueryClientProvider client={qc}>
+        <AuthProvider>{counter}</AuthProvider>
+      </QueryClientProvider>
+    );
+    const B2 = { ...BIZ, _id: "b2", name: "Other" };
+    const O2 = { _id: "o2", name: "Second", slug: "second" };
+
+    async function start() {
+      renders = 0;
+      qc = new QueryClient();
+      host = document.createElement("div");
+      document.body.appendChild(host);
+      root = createRoot(host);
+      await act(async () => {
+        root.render(counted());
+      });
+    }
+    async function ready() {
+      getMeMock.mockResolvedValue(meOf(BIZ, [BIZ, B2]));
+      switchMock.mockResolvedValue(undefined as never);
+      vi.mocked(switchOrg).mockResolvedValue(undefined as never);
+      vi.mocked(logoutApi).mockResolvedValue(undefined as never);
+      await start();
+      await flush();
+    }
+    const navigate = async (to: string) => {
+      path = to;
+      await act(async () => {
+        root.render(counted());
+      });
+    };
+    const functions = (a: Auth) => [a.retry, a.logout, a.refreshUser, a.switchOrg, a.switchBusiness];
+
+    it("a navigation does not re-render a consumer", async () => {
+      await ready();
+      const before = renders;
+      const seenValue = value;
+      pathReads.mockClear();
+      await navigate("/dashboard/drive");
+      await navigate("/pricing");
+      expect(pathReads).toHaveBeenCalled(); // the provider did render
+      expect(renders).toBe(before);
+      expect(value).toBe(seenValue);
+    });
+
+    it("loading, user, business and org changes each reach the consumer, with the same functions", async () => {
+      let answer: (me: never) => void = () => {};
+      getMeMock.mockReturnValue(new Promise((r) => { answer = r; }) as never);
+      await start();
+      expect(value.isLoading).toBe(true);
+      const first = functions(value);
+      await act(async () => {
+        answer(meOf(BIZ, [BIZ, B2]));
+      });
+      await flush();
+      expect(value.isLoading).toBe(false);
+      expect(value.user?.name).toBe("A");
+
+      const renamed = { ...(meOf(BIZ, [BIZ, B2]) as object), user: { _id: "u1", email: "a@b.c", name: "Renamed" } };
+      getMeMock.mockResolvedValue(renamed as never);
+      let before = renders;
+      await act(async () => value.refreshUser());
+      await flush();
+      expect(renders).toBeGreaterThan(before);
+      expect(value.user?.name).toBe("Renamed");
+
+      switchMock.mockResolvedValue(undefined as never);
+      getMeMock.mockResolvedValue(meOf(B2, [BIZ, B2]));
+      before = renders;
+      await act(async () => value.switchBusiness("b2"));
+      await flush();
+      expect(renders).toBeGreaterThan(before);
+      expect(value.business?._id).toBe("b2");
+
+      vi.mocked(switchOrg).mockResolvedValue(undefined as never);
+      getMeMock.mockResolvedValue({ ...(meOf(B2, [B2]) as object), org: O2 } as never);
+      before = renders;
+      await act(async () => value.switchOrg("o2"));
+      await flush();
+      expect(renders).toBeGreaterThan(before);
+      expect(value.org?._id).toBe("o2");
+      functions(value).forEach((fn, i) => expect(fn).toBe(first[i]));
+    });
+
+    it("an outage and sign-out reach the consumer", async () => {
+      await ready();
+      getMeMock.mockRejectedValue(new ApiError("INTERNAL", "boom", 503));
+      await act(async () => value.refreshUser());
+      await flush();
+      expect(value.isUnreachable).toBe(true);
+      await act(async () => value.logout());
+      await flush();
+      expect(value.isAuthenticated).toBe(false);
+      expect(value.user).toBeNull();
+      expect(push).toHaveBeenCalledWith("/auth");
     });
   });
 });
