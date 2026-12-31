@@ -142,8 +142,9 @@ export function isAskableSlug(slug: string): boolean {
   return !slug.split("/").some((segment) => segment === "." || segment === "..");
 }
 
-/** API answers meaning "there is no such page". Every other failure is a failed read. */
-const NO_SUCH_PAGE = [400, 404, 410, 414];
+/** API answers meaning "there is no such page". Every other failure is a failed read:
+ *  ★a proxy's 400 or 414 must not turn a published page into a 404. */
+const NO_SUCH_PAGE = [404, 410];
 
 /**
  * Fetch a published page by slug (path may be multi-segment) + locale, for the

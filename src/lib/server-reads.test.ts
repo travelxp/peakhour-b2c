@@ -178,7 +178,12 @@ describe.each(cms)("$name", ({ read, good }) => {
 });
 
 describe("a CMS page read", () => {
-  it.each([400, 404, 410, 414])("is null on the api's %s (renders not-found), and is asked again", async (status) => {
+  it.each([400, 414])("throws on a %s, never a missing page", async (status) => {
+    vi.stubGlobal("fetch", vi.fn(async () => json({ ok: false }, status)));
+    await expect(page("guides/x")()).rejects.toThrow(String(status));
+  });
+
+  it.each([404, 410])("is null on the api's %s (renders not-found), and is asked again", async (status) => {
     const fetchMock = vi.fn(async () => json({ ok: false }, status));
     vi.stubGlobal("fetch", fetchMock);
     await expect(page("guides/gone")()).resolves.toBeNull();
@@ -224,7 +229,7 @@ describe("sitemaps while the CMS read fails", () => {
 });
 
 describe("the sitemap index while the CMS read is slow", () => {
-  it("waits 2 s, then lists cms.xml", async () => {
+  it("waits 5 s, then lists cms.xml", async () => {
     vi.stubEnv("VERCEL_ENV", "production");
     vi.stubEnv("COMING_SOON", "false");
     vi.stubGlobal("fetch", vi.fn(hung));
@@ -232,7 +237,7 @@ describe("the sitemap index while the CMS read is slow", () => {
     vi.useFakeTimers();
     let names: string[] | undefined;
     void sitemapIndexNames().then((n) => (names = n));
-    await vi.advanceTimersByTimeAsync(1_999);
+    await vi.advanceTimersByTimeAsync(4_999);
     expect(names).toBeUndefined();
     await vi.advanceTimersByTimeAsync(1);
     expect(names).toContain("cms");

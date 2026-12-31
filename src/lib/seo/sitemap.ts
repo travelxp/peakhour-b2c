@@ -92,8 +92,9 @@ export async function sitemapEntries(name: SitemapName, env: Env = process.env):
   });
 }
 
-/** How long the index waits to learn whether the CMS has pages. It only decides whether to list cms.xml. */
-const CMS_LISTING_TIMEOUT_MS = 2_000;
+/** How long the index waits to learn whether the CMS has pages. It only decides whether to
+ *  list cms.xml. 5 s leaves room for an API cold start. */
+const CMS_LISTING_TIMEOUT_MS = 5_000;
 
 /** Whether cms.xml is listed. ★A slow or failed read keeps it listed (the file answers for itself). */
 async function listsCms(env: Env): Promise<boolean> {
