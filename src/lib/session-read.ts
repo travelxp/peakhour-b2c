@@ -15,7 +15,6 @@ import {
   reconnectDelay,
 } from "./auth-session";
 import { toast } from "sonner";
-import { ApiError } from "./api";
 import { logout as apiLogout } from "./auth";
 import { abortScopeChange, beginScopeChange, clearAllPlanStashes } from "./plan-stash";
 import {
@@ -135,15 +134,13 @@ export async function endSession(): Promise<"signed-out" | "look-ended" | "faile
   const scope = beginScopeChange();
   try {
     await apiLogout();
-  } catch (err) {
-    // A 401 is a session already over. Anything else leaves the cookie live, so nothing here may say "signed out" (review of
-    // #1223): the person stays shown, the hints stay, and the answer is marked old so that the next check asks.
-    if (!(err instanceof ApiError && err.status === 401)) {
-      abortScopeChange(scope);
-      setSession({ ...getSession(), at: 0 });
-      toast.error("Couldn't sign out. Please try again.");
-      return "failed";
-    }
+  } catch {
+    // The cookie is still live, so nothing here may say "signed out" (review of #1223): the person stays shown, the hints stay,
+    // and the answer is marked old so that the next check asks.
+    abortScopeChange(scope);
+    setSession({ ...getSession(), at: 0 });
+    toast.error("Couldn't sign out. Please try again.");
+    return "failed";
   }
   broadcastScopeChange();
   clearAllPlanStashes();

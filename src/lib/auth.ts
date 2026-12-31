@@ -275,8 +275,13 @@ export async function refreshTokens(): Promise<{ user: AuthUser }> {
   return api.post<{ user: AuthUser }>("/v1/auth/refresh");
 }
 
+/** Resolves only when the session is over (a 401: it already was). A throw means the cookie may still be live, so say so. */
 export async function logout(): Promise<void> {
-  await api.post("/v1/auth/logout");
+  try {
+    await api.post("/v1/auth/logout");
+  } catch (err) {
+    if ((err as { status?: number }).status !== 401) throw err;
+  }
 }
 
 // ── Orgs ────────────────────────────────────────────────────────

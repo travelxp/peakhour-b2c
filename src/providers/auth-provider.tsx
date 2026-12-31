@@ -221,11 +221,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const logout = useCallback(async (to?: string) => {
     // a look has no session to sign out of, and the staff member's own one in other tabs stays
     if (isLooking()) return (await import("@/lib/support-look-run")).endLook();
-    beginScopeChange(); // plan pages still open neither send nor stash from here on
+    const scope = beginScopeChange(); // plan pages still open neither send nor stash from here on
     try {
       await apiLogout();
     } catch {
-      // Best-effort — clear local state regardless
+      // ★The cookie is still live, so nothing here may act signed out (review of #1223, 2026-12-31): the person stays where they
+      // are and is told, and the next check asks /me in case the api did do it and only the answer was lost.
+      abortScopeChange(scope);
+      void queryClient.invalidateQueries({ queryKey: ME_KEY, refetchType: "none" });
+      toast.error("Couldn't sign out. Please try again.");
+      return;
     }
     broadcastScopeChange(); // the other tabs are signed out too (the cookie is shared)
     // Drop the scoped caches and answer "signed out" in the me query itself --

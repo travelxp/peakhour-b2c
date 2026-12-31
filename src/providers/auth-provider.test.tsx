@@ -9,7 +9,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const push = vi.fn();
 let path = "/dashboard";
 const toastSuccess = vi.fn();
-vi.mock("sonner", () => ({ toast: { success: (m: string) => toastSuccess(m) } }));
+const toastError = vi.fn();
+vi.mock("sonner", () => ({ toast: { success: (m: string) => toastSuccess(m), error: (m: string) => toastError(m) } }));
 const router = { push }; // one object, as the app router's useRouter() returns
 const pathReads = vi.fn();
 vi.mock("next/navigation", () => ({ useRouter: () => router, usePathname: () => { pathReads(); return path; } }));
@@ -303,6 +304,26 @@ describe("AuthProvider", () => {
       await act(async () => seen.logout(given as never));
       expect(push.mock.calls).toEqual([[went]]);
     }
+  });
+
+  it("a sign-out the api did not do keeps the person, their data and their page, and says so", async () => {
+    getMeMock.mockResolvedValue(meOf(BIZ));
+    vi.mocked(logoutApi).mockRejectedValue(new ApiError("INTERNAL", "down", 500));
+    await mount();
+    await flush();
+    sessionStorage.clear();
+    sessionStorage.setItem("plan-unsaved:u1:o1:b1:p1#v", "{}");
+    qc.setQueryData(["jobs"], "theirs");
+    const before = scopeEpoch();
+    push.mockReset();
+    await act(async () => { await seen.logout(); });
+    expect(toastError.mock.calls).toEqual([["Couldn't sign out. Please try again."]]);
+    expect(push).not.toHaveBeenCalled();
+    expect(seen.isAuthenticated).toBe(true);
+    expect(qc.getQueryData(["jobs"])).toBe("theirs");
+    expect(sessionStorage.getItem("plan-unsaved:u1:o1:b1:p1#v")).toBe("{}");
+    expect(scopeEpoch()).toBe(before); // an open plan page still saves
+    expect(qc.getQueryState(["me"])?.isInvalidated).toBe(true);
   });
 
   describe("unsaved plan edits do not outlive the person or the workspace (FUP)", () => {
