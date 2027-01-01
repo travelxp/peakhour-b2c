@@ -30,7 +30,7 @@ export function adCaption(box: LightBox, preview: PreviewView | undefined, thing
   if (box.state === "failed") return C.stage.failed;
   const ad = preview?.ad;
   if (!ad || ad.stage === "idea") return C.stage.idea;
-  return ad.stage === "designing" ? C.stage.designing(ad.headline) : C.stage.checking(thing);
+  return ad.stage === "designing" ? C.stage.designing(ad.headline) : C.stage.checking(adThingOf(ad, thing));
 }
 
 /** The words with a post, when the api gives none: the ad's own, so each ad's differ and nothing is made up. */

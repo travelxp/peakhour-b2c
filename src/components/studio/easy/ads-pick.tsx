@@ -30,6 +30,8 @@ export interface AdsPickProps {
   /** The product as a sentence names it, or "". */
   thing: string;
   productPhoto?: string;
+  /** The store photo of each product of the set, by its name: Compare shows the photo of the product the ad on show is of. */
+  photoByProduct?: Record<string, string>;
   canMake: boolean;
   /** The price of using what is ticked (or the one shown). */
   use: ActPrice;
@@ -77,6 +79,9 @@ export function AdsPick(p: AdsPickProps) {
   const headline = (o: PreviewView) => o.ad?.headline ?? o.headline ?? "";
   const anySmall = p.options.some((o) => o.ad?.check?.smallText);
   const current = p.options[at]!;
+  const currentThing = adThingOf(current.ad, p.thing);
+  // One product on the ad and its photo known: that photo. Otherwise the set's first, as before.
+  const comparePhoto = (current.ad?.products?.length === 1 ? p.photoByProduct?.[current.ad.products[0]!] : undefined) ?? p.productPhoto;
   return (
     <section className={CARD} aria-labelledby="studio-easy-pick" data-slot="studio-ads-pick">
       <h2 id="studio-easy-pick" ref={p.focus ? focusHead : undefined} tabIndex={-1} className="font-display text-xl font-semibold outline-none">
@@ -202,14 +207,14 @@ export function AdsPick(p: AdsPickProps) {
               ))}
             />
             {anySmall && <p className={current.ad?.check?.smallText ? "" : "invisible"}>{A.smallHard}</p>}
-            {p.productPhoto && (
+            {comparePhoto && (
               <>
                 <Button type="button" variant="outline" className="h-11" aria-expanded={compare} onClick={() => setCompare((v) => !v)}>
                   {A.compare}
                 </Button>
                 {compare && (
                   <div className="grid grid-cols-[120px_minmax(0,1fr)] items-center gap-3">
-                    <Picture src={p.productPhoto} alt={A.compareAlt(p.thing)} />
+                    <Picture src={comparePhoto} alt={A.compareAlt(currentThing)} />
                     <p className="text-muted-foreground">{A.compareText}</p>
                   </div>
                 )}
