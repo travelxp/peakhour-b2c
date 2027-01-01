@@ -1,6 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChangeEntry } from "@/lib/api/campaign-edit";
 import { actionRows, canResume, dayWords, lastStatusChangeAt, plusIf, spentLine, statusLine, statusWord, tabCount } from "./campaign-page-words";
+
+// ★the clock is pinned to 2026: a December 2026 day gains its year once 2027 starts, which is right in the app and failed these fixed-date expectations on 1 Jan 2027
+beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date("2026-12-26T10:00:00Z")); });
+afterEach(() => { vi.useRealTimers(); });
 
 const entry = (over: Partial<ChangeEntry>): ChangeEntry => ({ id: "1", source: "person", kind: "action", at: "2026-12-03T20:00:00Z", changes: [], relearn: false, partial: false, undone: false, undoable: false, ...over });
 const money = (n: number) => `₹${n.toLocaleString("en-IN")}`;

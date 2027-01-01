@@ -115,6 +115,10 @@ const press = async (name: string) => {
   await act(async () => {});
 };
 
+// ★the clock is pinned to 2026: a December 2026 day gains its year once 2027 starts, which is right in the app and failed these fixed-date expectations on 1 Jan 2027
+beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date("2026-12-26T10:00:00Z")); });
+afterEach(() => { vi.useRealTimers(); });
+
 describe("Plan > Sources", () => {
   it("★a failed load is an error with Try again, never 'no sources yet'", async () => {
     h.fail = true;
