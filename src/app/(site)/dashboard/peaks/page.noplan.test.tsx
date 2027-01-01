@@ -16,7 +16,9 @@ vi.mock("@/components/dashboard/shopper-cap-card", () => ({ ShopperCapCard: () =
 vi.mock("@/components/peaks/peaks-overview", () => ({ PeaksOverview: () => null }));
 vi.mock("@/hooks/use-inbox-desk", () => ({ useTeamTimeZone: () => ({ kind: "zone", zone: "Asia/Kolkata" }) }));
 vi.mock("@/components/console/window-picker", () => ({ WindowPicker: () => null }));
-vi.mock("@/components/peaks/charge-record-card", () => ({ ChargeRecordCard: () => null }));
+vi.mock("@/components/peaks/shopper-charges-card", () => ({ ShopperChargesCard: () => null }));
+vi.mock("@/components/peaks/record-links-card", () => ({ RecordLinksCard: () => null }));
+vi.mock("@/components/peaks/record-parts", () => ({ PeaksTabs: () => null }));
 vi.mock("@/hooks/use-peaks-packs", async (orig) => ({
   ...(await orig<typeof import("@/hooks/use-peaks-packs")>()),
   usePeaksPacks: () => ({

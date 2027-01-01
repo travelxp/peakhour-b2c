@@ -7,7 +7,9 @@ import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { Zap, ArrowUpRight, RefreshCw } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
-import { ChargeRecordCard } from "@/components/peaks/charge-record-card";
+import { ShopperChargesCard } from "@/components/peaks/shopper-charges-card";
+import { PeaksTabs } from "@/components/peaks/record-parts";
+import { RecordLinksCard } from "@/components/peaks/record-links-card";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import {
@@ -376,7 +378,7 @@ export default function PeaksPage() {
 
   return (
     <PageShell width="standard">
-      {/* The window picker (7d, 28d, 90d, Custom, and the compare switch) drives the tiles and the two charts. The balance is always today's; the charge record below is the whole record. */}
+      {/* The window picker (7d, 28d, 90d, Custom, and the compare switch) drives the tiles and the two charts. The balance is always today's; every line is on the Every charge tab. */}
       <PageHeader
         icon={<Zap className="mt-0.5 size-6" />}
         title="Peaks"
@@ -393,6 +395,8 @@ export default function PeaksPage() {
           ) : null
         }
       />
+
+      <PeaksTabs />
 
       {/* ⚠️★AGAINST THE SPENDABLE CAP, AND THE PAUSE COMES FROM THE SERVER. This page is where every cap CTA lands: a paid,
           unblocked org clicked "Buy Peaks" and arrived at a false pause. See `getCapStatus`. The no-subscription and cap
@@ -442,6 +446,8 @@ export default function PeaksPage() {
       ) : (
         <LoadingState shape="tiles" label="Loading Peaks" />
       )}
+
+      <RecordLinksCard />
 
       {/* ── Buy packs ─────────────────────────────────────────────── */}
       {/* Suspense: BuyPeaks reads useSearchParams (the ?pack= deep link and Stripe's ?session_id= return), which Next requires a boundary for. */}
@@ -543,8 +549,8 @@ export default function PeaksPage() {
       <StoragePeaksCard />
       <ShopperCapCard />
 
-      {/* ── What was charged, charge by charge ────────────────────── */}
-      <ChargeRecordCard />
+      {/* ── Charges nobody pressed a button for; each one is listed on Every charge ── */}
+      <ShopperChargesCard />
 
       {/* ── Explainer ─────────────────────────────────────────────── */}
       <p className="text-xs text-muted-foreground">
