@@ -53,7 +53,7 @@ describe("adThingOf: the product one ad is named by", () => {
 describe("adCaption names the ad's own product while it is checked", () => {
   it("the product the ad shows, not the set's first", () => {
     const p = { ad: { stage: "checking", headline: "H", small: null, products: ["Coffee table"] } } as unknown as PreviewView;
-    expect(adCaption(making, p, "Console table")).toBe(EASY_COPY.stage.checking("Coffee table"));
-    expect(adCaption(making, ad("checking"), "Console table")).toBe(EASY_COPY.stage.checking("Console table"));
+    expect(adCaption(making, p, "Console table")).toBe(ADS_COPY.stage.checking("Coffee table"));
+    expect(adCaption(making, ad("checking"), "Console table")).toBe(ADS_COPY.stage.checking("Console table"));
   });
 });
