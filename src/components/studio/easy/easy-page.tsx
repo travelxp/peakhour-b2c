@@ -38,7 +38,7 @@ import { ApiError } from "@/lib/api";
 import { easyApi, type EasyPlan } from "@/lib/api/studio-easy";
 import { lightBoxes, readyCount, unknownBoxes, type LightBox } from "@/lib/studio-first-light";
 import { useBusinessZoneState } from "@/hooks/use-business-zone";
-import { adCaption, adThing, laterDays, SPREAD_DAYS } from "@/lib/studio-ads";
+import { adCaption, adThing, adThingOf, laterDays, SPREAD_DAYS } from "@/lib/studio-ads";
 import { wordsStuck } from "@/lib/studio-stuck";
 import { alreadyBought, easyNext, isOpening, NO_DRAFTS, planFromCreative, postable, unsentFinals, withDraft, handOff, markDone, workToResume, EASY_COUNT, EASY_FEWER, easyStage, latestByPreview, pickable, readSession, readyFinal, writeSession, type Bought, type EasySession, type PostDrafts, type Round, wasBought } from "@/lib/studio-easy";
 import { ADS_COPY as A, EASY_COPY as C } from "@/lib/studio-easy-copy";
@@ -881,7 +881,7 @@ function EasyFlow({ userId, businessId, link, onLinkUsed }: { userId: string; bu
                   const p = view.previews.find((x) => x.id === id);
                   if (!p) return [];
                   const part = liftingOf(p);
-                  const status = part ? A.statusLifting(part === "words" ? null : thing) : next.ready.includes(id) ? A.statusReady : id === editPreview.id ? A.statusNow : A.statusLater;
+                  const status = part ? A.statusLifting(part === "words" ? null : adThingOf(p.ad, thing)) : next.ready.includes(id) ? A.statusReady : id === editPreview.id ? A.statusNow : A.statusLater;
                   return [{ id, name: label(id), thumb: p.thumbUrl ?? p.imageUrl, status, current: id === editPreview.id }];
                 })
               : []
@@ -978,6 +978,7 @@ function EasyFlow({ userId, businessId, link, onLinkUsed }: { userId: string; bu
           why={pick.data?.why}
           thing={thing}
           productPhoto={plan?.products[0]?.photoUrl ?? photo.data ?? undefined}
+          photoByProduct={Object.fromEntries((plan?.products ?? []).flatMap((x) => (x.title && x.photoUrl ? [[x.title, x.photoUrl]] : [])))}
           canMake={canMake}
           use={adUse}
           reset={resetIds.length > 0}

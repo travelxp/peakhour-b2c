@@ -13,13 +13,24 @@ export function adThing(title: string | null | undefined): string {
   return t.length > THING_MAX ? "" : t;
 }
 
+/**
+ * The product ONE ad is named by. An ad of a set shows the product its plan names, which need not be the set's first: on 2027-01-01 an ad of a
+ * coffee table was offered as "Move or resize the Arlo Artisan Console Table". One product: its name. Several: "" (the copy says "product").
+ * Not told by the api: `fallback`, the set's first product, as before.
+ */
+export function adThingOf(ad: { products?: string[] } | null | undefined, fallback: string): string {
+  const shown = ad?.products;
+  if (!shown || shown.length === 0) return fallback;
+  return shown.length === 1 ? adThing(shown[0]) : "";
+}
+
 /** The line under one box while the ads are made: the api's own stage, never a guess from time. */
 export function adCaption(box: LightBox, preview: PreviewView | undefined, thing: string): string {
   if (box.state === "ready") return C.stage.ready;
   if (box.state === "failed") return C.stage.failed;
   const ad = preview?.ad;
   if (!ad || ad.stage === "idea") return C.stage.idea;
-  return ad.stage === "designing" ? C.stage.designing(ad.headline) : C.stage.checking(thing);
+  return ad.stage === "designing" ? C.stage.designing(ad.headline) : C.stage.checking(adThingOf(ad, thing));
 }
 
 /** The words with a post, when the api gives none: the ad's own, so each ad's differ and nothing is made up. */

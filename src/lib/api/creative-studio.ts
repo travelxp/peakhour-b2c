@@ -135,6 +135,8 @@ export type AdPart = "headline" | "offer" | "cta" | "product";
 export interface PreviewAd {
   stage: "idea" | "designing" | "checking" | "done";
   name: string | null;
+  /** The products THIS ad shows, by name. Absent from an api that predates it: the screen then names the set's first product, as it did. */
+  products?: string[];
   /** The words as they are NOW. */
   headline: string | null;
   small: string | null;
@@ -168,6 +170,13 @@ export interface AdLayers {
 }
 
 /** One preview as the polling read sends it. A `dropped` one never comes back as a tile. */
+/** One free wording of a preview, as the api stores it. Only the headline is stepped between options. */
+export interface WordingOption {
+  headline: string;
+  offer?: string;
+  cta?: string;
+}
+
 export interface PreviewView {
   /** This look already has its final. Not sent on this view by the api yet. */
   finalEnded?: boolean;
@@ -189,7 +198,12 @@ export interface PreviewView {
   lapsedBecause: LapseReason | null;
   /** Why Studio made it this way. Empty for a preview made before the api kept it; absent from an api that predates it. */
   why?: WhyLine[];
-  wordingOptions: string[];
+  /**
+   * ★ Objects, not strings: the api has always sent each option whole (peakhour-api read.ts). This was typed `string[]` and every test fixture
+   * followed the type, so showing an option put an object on the page and Studio crashed: found on 2027-01-01, the first time a designed ad's
+   * words were opened in a browser.
+   */
+  wordingOptions: WordingOption[];
   chosenOption: number;
   canUndo: boolean;
   /** Where the product sits in the picture, as fractions (0..1) of its width and height; null for a picture drawn before the crop was kept. */
