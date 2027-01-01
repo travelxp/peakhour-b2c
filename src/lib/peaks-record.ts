@@ -17,8 +17,9 @@ const STARTER_WORDS: Record<StarterKind, string> = { person: "A team member", pe
 export const starterWords = (by: { kind: string | null; name?: string } | undefined): string => (by?.kind ? (by.name ?? STARTER_WORDS[by.kind as StarterKind] ?? "Not recorded") : "Not recorded");
 
 export interface RecordLine extends Omit<ChargeLine, "kind" | "status"> {
-  kind: ChargeLine["kind"] | "free" | "added";
-  status: ChargeLine["status"] | "free";
+  kind: ChargeLine["kind"] | "free" | "added" | "not_charged";
+  /** `stopped`: a person stopped the job, and it is charged. `not_charged`: it failed on our side before it was charged. */
+  status: ChargeLine["status"] | "free" | "stopped" | "not_charged";
   area?: PeaksArea | null;
   quoted?: number;
   businessName?: string | null;
@@ -35,6 +36,10 @@ export interface RecordPage {
   added?: { plan: string; packs: "ok" | "incomplete" | "unavailable" };
 }
 
+export type MonthEnd =
+  | { state: "read"; remaining: number; monthlyPeaks: number; topUpBalance: number; readAt: string; onTime: boolean; renewed?: { peaks: number; on: string }; startedAt?: string }
+  | { state: "not_recorded" };
+
 export interface MonthlySummary {
   month: string;
   timeZone: string;
@@ -44,14 +49,17 @@ export interface MonthlySummary {
   businesses: Array<{ id: string; name: string }> | null;
   totals: { charged: number; givenBack: number; givenBackLines: number; used: number; pieces: number; byPerson: number; estimated: boolean } | null;
   freeJobs: number | null;
-  added?: { plan: number | null; bought: number | null; bonus: number | null };
+  /** What the month left, as recorded at its turn. `null`: it could not be read. Absent when narrowed to a business. */
+  monthEnd?: MonthEnd | null;
+  /** `plan` null with `planStatus` "unavailable" could not be read; otherwise it was not recorded. */
+  added?: { plan: number | null; planStatus?: string; bought: number | null; packsStatus?: "ok" | "incomplete" | "unavailable"; bonus: number | null };
   byBusiness: Array<{ id: string | null; scope: "business" | "account" | "unknown"; name: string | null; peaks: number }> | null;
   byStarter: Array<{ kind: string | null; name?: string; peaks: number }> | null;
   byArea: Array<{ area: PeaksArea | null; peaks: number }> | null;
   jobs: Array<{ useCase: string | null; name: string; area: PeaksArea | null; times: number; peaks: number; previousTimes: number | null }> | null;
   previous: { month: string; used: number; pieces: number } | null;
-  priceChanges: Array<{ useCase: string; job: string; kind: "lowered" | "went_up" | "announced"; oldPeaks: number; newPeaks: number; date: string }> | null;
-  earlier: Array<{ month: string; used: number; pieces: number; bought: number | null; partial: boolean }> | null;
+  priceChanges: Array<{ useCase: string; job: string; kind: "lowered" | "went_up" | "announced"; oldPeaks: number; newPeaks: number; date: string; started?: true; why?: string }> | null;
+  earlier: Array<{ month: string; used: number; pieces: number; bought: number | null; boughtUnread?: true; partial: boolean }> | null;
 }
 
 // ── Months and days, on the business's calendar ──
@@ -141,6 +149,8 @@ export function recordRows(lines: RecordLine[], timeZone: string): RecordRow[] {
 
 export function statusOf(l: RecordLine): { label: string; tone: "ok" | "info" | "med" } {
   if (l.kind === "free") return { label: "Free", tone: "info" };
+  if (l.kind === "not_charged") return { label: "Not charged", tone: "info" };
+  if (l.status === "stopped") return { label: "Stopped, charged", tone: "med" };
   if (l.kind === "refund") return { label: "Given back", tone: "ok" };
   if (l.status === "taken_back") return { label: "Taken back", tone: "med" };
   if (l.kind === "bonus" || l.kind === "added") return { label: "Added", tone: "ok" };
@@ -175,7 +185,7 @@ export function summaryCsv(s: MonthlySummary): string {
   const rows: Array<Array<string | number>> = [["Monthly Peaks summary", monthName(s.month)]];
   if (s.partialBefore) rows.push(["Note", "This record is partial: the figures are at least these"]);
   const t = s.totals;
-  rows.push([], ["Charged for work", t ? t.charged : unread], ["Given back", t ? t.givenBack : unread], ["Peaks used", t ? t.used : unread], ["Pieces of work", t ? t.pieces : unread], ["Free jobs", s.freeJobs ?? unread]);
+  rows.push([], ["Charged for work", t ? t.charged : unread], ["Given back", t ? t.givenBack : unread], ["Peaks used", t ? Math.max(0, t.used) : unread], ["Pieces of work", t ? t.pieces : unread], ["Free jobs", s.freeJobs ?? unread]);
   rows.push([], ["Job", "Area", "Times", "Peaks"]);
   if (s.jobs) for (const j of s.jobs) rows.push([j.name, areaLabel(j.area), j.times, j.peaks]);
   else rows.push([unread]);

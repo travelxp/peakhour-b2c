@@ -1,18 +1,18 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { ChevronLeft, ChevronRight, Zap } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
 import { TabsStrip } from "@/components/console/tabs-strip";
 import { EmptyState, ErrorState, LoadingState } from "@/components/console/page-states";
-import { PickZonePrompt } from "@/providers/business-zone-provider";
 import { PeaksAmount } from "@/components/peaks/peaks-text";
-import { useTeamTimeZone } from "@/hooks/use-inbox-desk";
+import { isOwnerAdminOnly, useMonthZone } from "@/hooks/use-peaks-record";
 import { fmtNum } from "@/lib/number-format";
 import { monthName, shiftMonth } from "@/lib/peaks-record";
 
-/** What the three Peaks pages share: the tabs, the month picker, the chips and the state of the business's zone. */
+/** What the three Peaks pages share: the tabs, the month picker, the chips and the zone months are counted in. */
 
 export const PEAKS_TABS = [
   { key: "overview", label: "Overview", href: "/dashboard/peaks" },
@@ -85,20 +85,29 @@ export function PartialNotice({ completeFrom, timeZone }: { completeFrom: string
   );
 }
 
-/** The page frame of a record page. ★Dates are the business's zone's: with none, nothing dated is drawn (never UTC, never the browser's). */
+/**
+ * The page frame of a record page. ★A MONTH IS COUNTED IN THE ACCOUNT'S ZONE, the one the api answers with, so the page and the monthly email say the same
+ * figure. Until it is read nothing dated is drawn (never a guess, never the browser's), and the page names the zone.
+ */
 export function PeaksPageFrame({ title, description, actions, children }: { title: string; description: string | ((zone: string | null) => string); actions?: (zone: string) => React.ReactNode; children: (zone: string) => React.ReactNode }) {
-  const zoneState = useTeamTimeZone();
-  const zone = zoneState.kind === "zone" ? zoneState.zone : null;
+  const read = useMonthZone();
+  const zone = read.data?.timeZone ?? null;
   return (
     <PageShell width="standard">
       <PageHeader icon={<Zap className="mt-0.5 size-6" />} title={title} description={typeof description === "function" ? description(zone) : description} actions={zone && actions ? actions(zone) : null} />
       <PeaksTabs />
       {zone ? (
-        children(zone)
-      ) : zoneState.kind === "error" ? (
-        <ErrorState what="your business time zone" reason="The dates are not shown until it is read." onRetry={zoneState.retry} />
-      ) : zoneState.kind === "unset" || zoneState.kind === "none" ? (
-        <PickZonePrompt />
+        <>
+          {children(zone)}
+          <p className="text-micro text-muted-foreground">
+            Months are counted in {zone} time{read.data?.businessName ? `, the time zone of ${read.data.businessName}` : ""}.
+            {read.data?.own === false ? <> No time zone is set for it: <Link href="/dashboard/settings/general" className="underline underline-offset-2">set one</Link>.</> : null}
+          </p>
+        </>
+      ) : isOwnerAdminOnly(read.error) ? (
+        <OwnerAdminOnly />
+      ) : read.isError ? (
+        <ErrorState what="the time zone your months are counted in" reason="The dates are not shown until it is read." onRetry={() => void read.refetch()} />
       ) : (
         <LoadingState shape="tiles" label="Loading Peaks" />
       )}

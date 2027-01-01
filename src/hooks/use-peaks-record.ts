@@ -38,6 +38,18 @@ export function useMonthlySummary(month: string, business: string, ready: boolea
   });
 }
 
+/** The zone every Peaks month is counted in: the account's, whichever business is signed in. */
+export function useMonthZone() {
+  const { isAuthenticated, org } = useAuth();
+  return useQuery({
+    queryKey: [KEY, "month-zone", org?._id ?? null],
+    queryFn: () => api.get<{ timeZone: string; own: boolean; businessName: string | null }>(`${KEY}/month-zone`),
+    enabled: isAuthenticated && !!org?._id,
+    staleTime: 5 * 60_000,
+    retry,
+  });
+}
+
 export interface MonthlyEmail {
   on: boolean;
   /** The words last month's email would say; absent when nothing was charged, null when they could not be read. */
@@ -57,7 +69,11 @@ export function useMonthlyEmail(month: string, ready: boolean) {
   });
   const set = useMutation({
     mutationFn: (on: boolean) => api.put<{ on: boolean }>(`${KEY}/monthly/email`, { on }),
-    onSuccess: (data) => qc.setQueryData<MonthlyEmail>(key, (prev) => ({ ...prev, on: data.on })),
+    onSuccess: (data) => {
+      qc.setQueryData<MonthlyEmail>(key, (prev) => ({ ...prev, on: data.on }));
+      // ★ONE SWITCH FOR EVERY MONTH: another month's cached answer must not show the old choice
+      void qc.invalidateQueries({ queryKey: [KEY, "monthly-email", org?._id ?? null] });
+    },
   });
   return { read, set };
 }

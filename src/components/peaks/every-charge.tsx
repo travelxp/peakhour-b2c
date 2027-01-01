@@ -62,6 +62,12 @@ function Detail({ line, zone }: { line: RecordLine; zone: string }) {
             </dd>
           </>
         ) : null}
+        {line.kind === "not_charged" ? (
+          <>
+            <dt className="text-muted-foreground">Why</dt>
+            <dd>It failed on our side, so nothing was charged.</dd>
+          </>
+        ) : null}
         {line.reason || line.refund?.reason ? (
           <>
             <dt className="text-muted-foreground">Why</dt>
@@ -110,7 +116,7 @@ function Row({ row, zone, atEdge }: { row: RecordRow; zone: string; atEdge: bool
         <td className="px-3 py-2">{businessOf(first)}</td>
         <td className="px-3 py-2">{starterWords(first.startedBy)}</td>
         <td className="px-3 py-2 text-right tabular-nums">
-          {first.kind === "free" ? "Free" : <><Signed credits={total} />{estimated ? <span className="block text-micro text-muted-foreground">estimate</span> : null}</>}
+          {first.kind === "free" ? "Free" : first.kind === "not_charged" ? <Amount value={0} /> : <><Signed credits={total} />{estimated ? <span className="block text-micro text-muted-foreground">estimate</span> : null}</>}
         </td>
         <td className="px-3 py-2">
           <StatusPill tone={status.tone}>{status.label}</StatusPill>
@@ -159,6 +165,10 @@ function Record({ zone, filters, set }: { zone: string; filters: RecordFilters; 
   const unread = "Couldn't be read";
   const added = s?.added;
   const addedKnown = added ? (added.plan ?? 0) + (added.bought ?? 0) + (added.bonus ?? 0) : 0;
+  // ★A PART THAT COULD NOT BE READ makes no figure: a sum of the rest would read as the whole.
+  const addedUnread = !!added && (added.planStatus === "unavailable" || added.bought === null || added.bonus === null);
+  const addedNote = added?.packsStatus === "incomplete" ? "some purchases are missing" : added?.plan === null ? "monthly Peaks for this month are not recorded" : "monthly Peaks and packs";
+  const filtered = !!(filters.business || filters.area || filters.startedBy || filters.kind || filters.q);
 
   return (
     <>
@@ -173,10 +183,10 @@ function Record({ zone, filters, set }: { zone: string; filters: RecordFilters; 
           <Tile
             label="Added"
             {...(!added
-              ? { na: "Counted for the whole account" }
-              : added.plan === null && added.bought === null
-                ? { na: "Not recorded" }
-                : { value: <Amount value={addedKnown} sign="+" />, source: added.plan === null ? "monthly Peaks for this month are not recorded" : "monthly Peaks and packs" })}
+              ? { na: filters.business ? "Counted for the whole account" : unread }
+              : addedUnread
+                ? { na: unread }
+                : { value: <Amount value={addedKnown} sign="+" />, source: addedNote })}
           />
           <Tile label="Free work" {...(s.freeJobs === null ? { na: unread } : { value: `${fmtNum(s.freeJobs)} jobs`, source: "Ask Peakhour and setup, never charged" })} />
         </div>
@@ -201,8 +211,23 @@ function Record({ zone, filters, set }: { zone: string; filters: RecordFilters; 
         <ErrorState what="your charges" reason="Nothing is wrong with your balance." onRetry={() => void record.refetch()} />
       ) : record.isLoading ? (
         <LoadingState shape="table" label="Loading charges" />
+      ) : rows.length === 0 && record.hasNextPage ? (
+        // ★A NARROWED PAGE CAN COME BACK EMPTY WITH MORE TO READ: that is not "nothing this month"
+        <EmptyState
+          title="Nothing found yet"
+          text="Older lines have not been looked at."
+          action={
+            <Button size="sm" variant="outline" disabled={record.isFetchingNextPage} onClick={() => void record.fetchNextPage()}>
+              {record.isFetchingNextPage ? "Loading…" : record.isFetchNextPageError ? "Try again" : "Show more"}
+            </Button>
+          }
+        />
       ) : rows.length === 0 ? (
-        <EmptyState title={`No charges in this month`} text="Work you start, and work Peakhour does by itself, will appear here." />
+        filtered ? (
+          <EmptyState title="Nothing matches these filters" text={`No line in ${name} fits what you chose.`} />
+        ) : (
+          <EmptyState title="No charges in this month" text="Work you start, and work Peakhour does by itself, will appear here." />
+        )
       ) : (
         <div className="rounded-lg border bg-card">
           <div className="flex flex-wrap items-baseline justify-between gap-2 px-3 py-2.5">
@@ -222,8 +247,9 @@ function Record({ zone, filters, set }: { zone: string; filters: RecordFilters; 
                 </tr>
               </thead>
               <tbody>
-                {rows.map((row, i) => (
-                  <Row key={row.key} row={row} zone={zone} atEdge={!!record.hasNextPage && i === rows.length - 1} />
+                {rows.map((row) => (
+                  // ★ANY GROUP OF THE OLDEST LOADED DAY may still gain lines from the next page, not only the last row
+                  <Row key={row.key} row={row} zone={zone} atEdge={!!record.hasNextPage && lineDay(row.lines[0].at, zone) === lineDay(lines[lines.length - 1].at, zone)} />
                 ))}
               </tbody>
             </table>

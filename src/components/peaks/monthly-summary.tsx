@@ -14,7 +14,8 @@ import { isOwnerAdminOnly, useMonthlyEmail, useMonthlySummary } from "@/hooks/us
 import { downloadText } from "@/lib/download";
 import { useAuth } from "@/providers/auth-provider";
 import { fmtNum } from "@/lib/number-format";
-import { MONTH_RE, areaLabel, businessPhrase, dayName, monthIn, monthName, shiftMonth, starterWords, summaryCsv, timesChange, usedChange, type MonthlySummary as Summary } from "@/lib/peaks-record";
+import { PeaksAmount } from "@/components/peaks/peaks-text";
+import { MONTH_RE, areaLabel, businessPhrase, dayName, lineClock, lineDay, monthIn, monthName, shiftMonth, starterWords, summaryCsv, timesChange, usedChange, type MonthlySummary as Summary } from "@/lib/peaks-record";
 
 const UNREAD = "Couldn't be read";
 
@@ -127,20 +128,39 @@ function Jobs({ s }: { s: Summary }) {
 
 function PriceRow({ p }: { p: NonNullable<Summary["priceChanges"]>[number] }) {
   const down = p.kind === "lowered";
+  // an announced rise whose day has come is said as having happened
+  const coming = p.kind === "announced" && !p.started;
   return (
     <div className="border-t px-3.5 py-2 text-sm">
       <p className="font-semibold">
         <span aria-hidden>{down ? "↓ " : "↑ "}</span>
-        {p.job} {p.kind === "announced" ? "will cost" : "now costs"} <Amount value={p.newPeaks} /> Peaks{p.kind === "announced" ? ` from ${dayName(p.date)}` : ""}
+        {p.job} {coming ? "will cost" : "now costs"} <Amount value={p.newPeaks} /> Peaks{coming ? ` from ${dayName(p.date)}` : ""}
       </p>
       <p className="text-muted-foreground">
-        {p.kind === "announced" ? (
+        {coming ? (
           <>It is <Amount value={p.oldPeaks} /> until then. We tell you 30 days before any price goes up.</>
         ) : (
           <>{down ? "Lowered" : "Up"} from <Amount value={p.oldPeaks} /> on {dayName(p.date)}.</>
         )}
+        {p.why ? ` ${p.why}` : ""}
       </p>
     </div>
+  );
+}
+
+const AMOUNT = /(\uE0B0?\d[\d,]* Peaks?\b|\uE0B0\d[\d,]*)/;
+
+function PreviewText({ text }: { text: string }) {
+  return (
+    <>
+      {text.split(AMOUNT).map((part, i) =>
+        i % 2 ? (
+          <PeaksAmount key={i}>{part.replace("\uE0B0", "")}</PeaksAmount>
+        ) : (
+          <React.Fragment key={i}>{part}</React.Fragment>
+        ),
+      )}
+    </>
   );
 }
 
@@ -166,9 +186,13 @@ function EmailCard({ month }: { month: string }) {
           </div>
           {preview ? (
             <div className="space-y-1.5 border-t bg-muted/40 px-3.5 py-3 text-sm">
-              <p className="font-semibold">{preview.subject}</p>
+              <p className="font-semibold">
+                <PreviewText text={preview.subject} />
+              </p>
               {preview.lines.map((l) => (
-                <p key={l}>{l}</p>
+                <p key={l}>
+                  <PreviewText text={l} />
+                </p>
               ))}
             </div>
           ) : preview === null ? (
@@ -180,7 +204,7 @@ function EmailCard({ month }: { month: string }) {
   );
 }
 
-function Figures({ s, zone, open }: { s: Summary; zone: string; open: (month: string) => void }) {
+function Figures({ s, zone, business, open }: { s: Summary; zone: string; business: string; open: (month: string) => void }) {
   const name = monthName(s.month, true);
   const before = monthName(shiftMonth(s.month, -1), true);
   const t = s.totals;
@@ -189,6 +213,11 @@ function Figures({ s, zone, open }: { s: Summary; zone: string; open: (month: st
   const jobs = s.jobs ? [...s.jobs].sort((a, b) => b.peaks - a.peaks) : null;
   const made = jobs?.slice(0, 4) ?? [];
   const rest = jobs?.slice(4) ?? [];
+  const end = s.monthEnd;
+  const endRead = end?.state === "read" ? end : null;
+  const monthlyOnly = !!endRead && endRead.topUpBalance === 0;
+  const readOn = endRead && !endRead.onTime ? `read ${lineDay(endRead.readAt, zone)}, ${lineClock(endRead.readAt, zone)}` : null;
+  const next = monthName(shiftMonth(s.month, 1), true);
   const byPeakhourOnly = t && s.byStarter?.every((b) => b.kind === "person" || b.kind === "peakhour");
   return (
     <>
@@ -223,26 +252,54 @@ function Figures({ s, zone, open }: { s: Summary; zone: string; open: (month: st
               : { na: "Nothing was charged" }
             : { na: UNREAD })}
         />
-        <Tile label="Left at month end" na="Not recorded" source="monthly Peaks don’t carry over" />
+        {endRead ? (
+          <Tile
+            label="Left at month end"
+            value={<Amount value={endRead.remaining} />}
+            source={
+              readOn ??
+              (monthlyOnly && endRead.monthlyPeaks > 0 && endRead.remaining <= endRead.monthlyPeaks ? <>of <Amount value={endRead.monthlyPeaks} /> monthly Peaks, which don’t carry over</> : "your balance at the month’s end")
+            }
+          />
+        ) : (
+          <Tile label="Left at month end" na={end === null ? UNREAD : s.added ? "Not recorded" : "Counted for the whole account"} source="monthly Peaks don’t carry over" />
+        )}
       </div>
 
       <div className="grid gap-3 lg:grid-cols-2">
         <Card title={`Your Peaks in ${name}`} note={`1–${lastDay} ${name.slice(0, 3)}`}>
           {s.added ? (
             <>
-              <Line label="Monthly Peaks" value={s.added.plan === null ? "Not recorded" : <Amount value={s.added.plan} sign="+" />} />
-              <Line label="Peaks you bought" value={s.added.bought === null ? UNREAD : <Amount value={s.added.bought} sign="+" />} />
+              <Line label="Monthly Peaks" value={s.added.plan === null ? (s.added.planStatus === "unavailable" ? UNREAD : "Not recorded") : <Amount value={s.added.plan} sign="+" />} />
+              <Line
+                label={<>Peaks you bought{s.added.packsStatus === "incomplete" ? <span className="block text-micro text-muted-foreground">Some purchases are missing</span> : null}</>}
+                value={s.added.bought === null ? UNREAD : <Amount value={s.added.bought} sign="+" />}
+              />
               {s.added.bonus ? <Line label="Bonus Peaks" value={<Amount value={s.added.bonus} sign={s.added.bonus > 0 ? "+" : "-"} />} /> : null}
               {s.added.bonus === null ? <Line label="Bonus Peaks" value={UNREAD} /> : null}
             </>
           ) : null}
           <Line label="Charged for work" value={t ? <Amount value={t.charged} sign="-" /> : UNREAD} />
           <Line label="Given back" value={t ? <Amount value={t.givenBack} sign="+" /> : UNREAD} />
-          {s.added ? <Line label={`Left on ${lastDay} ${name.slice(0, 3)}`} value="Not recorded" strong /> : null}
+          {s.added ? (
+            <>
+              <Line
+                label={<>Left on {readOn ? `${lineDay(endRead!.readAt, zone)}` : `${lastDay} ${name.slice(0, 3)}`}{endRead?.startedAt ? <span className="block text-micro text-muted-foreground">Your new monthly Peaks had been added just before the month ended</span> : null}</>}
+                value={endRead ? <Amount value={endRead.remaining} /> : end === null ? UNREAD : "Not recorded"}
+                strong
+              />
+              {endRead?.renewed && monthlyOnly ? (
+                <>
+                  <Line label={`Monthly Peaks not used, ended ${lastDay} ${name.slice(0, 3)}`} value={<Amount value={endRead.remaining} sign="-" />} />
+                  <Line label={`New monthly Peaks on 1 ${next.slice(0, 3)}`} value={<Amount value={endRead.renewed.peaks} sign="+" />} />
+                </>
+              ) : null}
+            </>
+          ) : null}
           <div className="flex items-center justify-between gap-3 border-t px-3.5 py-2.5">
             <span className="text-sm text-muted-foreground">Every line behind these figures</span>
             <Button size="sm" variant="outline" asChild>
-              <Link href={`/dashboard/peaks/charges?month=${s.month}`}>Every charge</Link>
+              <Link href={`/dashboard/peaks/charges?month=${s.month}${business ? `&business=${business}` : ""}`}>Every charge</Link>
             </Button>
           </div>
         </Card>
@@ -295,7 +352,7 @@ function Figures({ s, zone, open }: { s: Summary; zone: string; open: (month: st
                   <b className="block">{monthName(e.month)}</b>
                   <span className="text-muted-foreground">
                     <Amount value={Math.max(0, e.used)} /> used · {fmtNum(e.pieces)} pieces of work
-                    {e.bought ? <> · <Amount value={e.bought} /> bought</> : null}
+                    {e.bought ? <> · <Amount value={e.bought} /> bought</> : e.boughtUnread ? " · purchases couldn’t be read" : null}
                     {e.partial ? " · partial record" : ""}
                   </span>
                 </span>
@@ -332,7 +389,7 @@ function Body({ zone, month, business, set }: { zone: string; month: string; bus
       {businesses && businesses.length > 1 ? (
         <Chips label="Business" value={business} onChange={(b) => set({ business: b })} options={[{ key: "", label: businesses.length === 2 ? "Both" : "All" }, ...businesses.map((b) => ({ key: b.id, label: b.name }))]} />
       ) : null}
-      <Figures s={summary.data} zone={zone} open={(m) => set({ month: m })} />
+      <Figures s={summary.data} zone={zone} business={business} open={(m) => set({ month: m })} />
     </>
   );
 }

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
-import { useTeamTimeZone } from "@/hooks/use-inbox-desk";
+import { useMonthZone } from "@/hooks/use-peaks-record";
 import { monthIn, monthName, shiftMonth } from "@/lib/peaks-record";
 
 function Row({ title, text, href }: { title: string; text: string; href: string }) {
@@ -23,9 +23,9 @@ function Row({ title, text, href }: { title: string; text: string; href: string 
 
 /** "See where every Peak went" on the Overview (owner approved the drawing 2027-01-01). */
 export function RecordLinksCard() {
-  const zone = useTeamTimeZone();
-  // last month on the business's calendar; unnamed until its zone is read
-  const ready = zone.kind === "zone" ? `${monthName(shiftMonth(monthIn(new Date(), zone.zone), -1))} is ready` : "Last month’s is ready";
+  const zone = useMonthZone().data?.timeZone;
+  // last month on the account's calendar, the one its pages count in; unnamed until that zone is read
+  const ready = zone ? `${monthName(shiftMonth(monthIn(new Date(), zone), -1))} is ready` : "Last month’s is ready";
   return (
     <section aria-label="See where every Peak went" className="rounded-xl border bg-card">
       <h2 className="px-4 py-3 font-display text-base font-semibold">See where every Peak went</h2>
