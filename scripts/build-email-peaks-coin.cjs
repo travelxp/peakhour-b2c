@@ -7,6 +7,7 @@
  *
  * Usage, from the repo root: node scripts/build-email-peaks-coin.cjs [--force]
  */
+/* eslint-disable @typescript-eslint/no-require-imports -- a CommonJS build script run by node */
 const fs = require("node:fs");
 const path = require("node:path");
 const { chromium } = require("playwright");
