@@ -46,8 +46,8 @@ next-env.d.ts
 .claude/settings.local.json
 .claude/worktrees/
 
-# agent skills installed via `npx skills` stay local, except ui-sdk, which is committed in
-# .claude/skills so a fresh clone on any machine has it
+# `npx skills` works in .agents/ (local). The skills are committed in .claude/skills,
+# so a fresh clone on any machine has them.
 .agents/
 skills-lock.json
 
