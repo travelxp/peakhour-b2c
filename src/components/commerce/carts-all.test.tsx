@@ -90,6 +90,10 @@ afterEach(() => {
   host.remove();
 });
 
+// ★the clock is pinned to 2026: a December 2026 day gains its year once 2027 starts, which is right in the app and failed these fixed-date expectations on 1 Jan 2027
+beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date("2026-12-26T10:00:00Z")); });
+afterEach(() => { vi.useRealTimers(); });
+
 describe("the list", () => {
   it("owner: name, phone and email with a Copy for each, the money in the store's currency and the reason", async () => {
     await show();
