@@ -287,7 +287,7 @@ export function TweakPanelView(p: TweakPanelViewProps) {
               <div role="radiogroup" aria-label={T.wordingOptions} className="flex flex-wrap gap-2">
                 {options.map((o, i) => (
                   <button
-                    key={`${i}-${o}`}
+                    key={`${i}-${o.headline}`}
                     type="button"
                     role="radio"
                     aria-checked={preview.chosenOption === i}
@@ -298,7 +298,7 @@ export function TweakPanelView(p: TweakPanelViewProps) {
                       preview.chosenOption === i ? "border-primary bg-primary/10 font-medium" : "bg-background",
                     )}
                   >
-                    {o}
+                    {o.headline}
                   </button>
                 ))}
               </div>

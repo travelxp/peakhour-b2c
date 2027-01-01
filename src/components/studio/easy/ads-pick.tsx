@@ -12,6 +12,7 @@ import type { ActPrice } from "@/components/studio/easy/easy-options";
 import type { PreviewView } from "@/lib/api/creative-studio";
 import { NO_PLAN_ACTION, NO_PLAN_COPY, NO_PLAN_HREF } from "@/lib/no-plan";
 import { ADS_COPY as A, EASY_COPY as C } from "@/lib/studio-easy-copy";
+import { adThingOf } from "@/lib/studio-ads";
 import { STUDIO_PATHS, type StudioRefusal } from "@/lib/studio-flow";
 import { shownPeaks, shownPeaksUp } from "@/lib/studio-peaks";
 
@@ -196,7 +197,7 @@ export function AdsPick(p: AdsPickProps) {
               at={at}
               lines={p.options.map((o) => (
                 <p key={o.id}>
-                  {o.ad?.check?.words ? A.wordsMatch : ""} {o.ad?.check?.product ? A.productMatches(p.thing) : ""}
+                  {o.ad?.check?.words ? A.wordsMatch : ""} {o.ad?.check?.product ? A.productMatches(adThingOf(o.ad, p.thing)) : ""}
                 </p>
               ))}
             />

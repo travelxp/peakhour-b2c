@@ -16,6 +16,7 @@ import { studioApi, type AdPart, type PreviewView, type Swatch } from "@/lib/api
 import { NO_PLAN_ACTION, NO_PLAN_COPY, NO_PLAN_HREF } from "@/lib/no-plan";
 import { formatPeaks } from "@/lib/pricing";
 import { ADS_COPY as A, EASY_COPY as C } from "@/lib/studio-easy-copy";
+import { adThingOf } from "@/lib/studio-ads";
 import { wordsStuck } from "@/lib/studio-stuck";
 import { receiptsOf, STUDIO_PATHS, type StudioRefusal } from "@/lib/studio-flow";
 import { shownPeaks } from "@/lib/studio-peaks";
@@ -104,7 +105,8 @@ interface Item extends Box {
 }
 
 export function AdsEdit(p: AdsEditProps) {
-  const { preview, thing } = p;
+  const { preview } = p;
+  const thing = adThingOf(preview.ad, p.thing);
   const ad = preview.ad!;
   const { editor, state } = useAdEditor(p.creativeId, preview.id);
   const version = preview.layoutVersion;
@@ -413,9 +415,9 @@ export function AdsEdit(p: AdsEditProps) {
                         )}
                         {part === "headline" && preview.wordingOptions.length > 1 && (
                           <div role="group" aria-label={A.others} className="flex flex-wrap gap-2">
-                            {preview.wordingOptions.map((t, index) =>
+                            {preview.wordingOptions.map(({ headline: t }, index) =>
                               t === value("headline") ? null : (
-                                <button key={t} type="button" disabled={frozen} className="min-h-9 rounded-full border bg-card px-3.5 text-start text-[13px] hover:bg-accent" onClick={() => editor.act({ op: "headline.option", index })}>
+                                <button key={`${index}-${t}`} type="button" disabled={frozen} className="min-h-9 rounded-full border bg-card px-3.5 text-start text-[13px] hover:bg-accent" onClick={() => editor.act({ op: "headline.option", index })}>
                                   {t}
                                 </button>
                               ),

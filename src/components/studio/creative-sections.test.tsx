@@ -314,7 +314,7 @@ describe("tap-to-tweak (S8)", () => {
   const panel = (over: Partial<Parameters<typeof TweakPanelView>[0]> = {}) =>
     renderToStaticMarkup(
       <TweakPanelView
-        preview={preview({ wordingOptions: ["Flat 20% off", "Diwali sale", "Festival offer"], chosenOption: 1, canUndo: true })}
+        preview={preview({ wordingOptions: [{ headline: "Flat 20% off" }, { headline: "Diwali sale", offer: "20% off" }, { headline: "Festival offer", cta: "Shop" }], chosenOption: 1, canUndo: true })}
         alt="Preview 1 of 4: Flat 20% off"
         palette={[{ key: "gold", name: "Gold", hex: "#ffd24a" }, { key: "red", name: "Deep red", hex: "#e63946" }]}
         products={[{ id: "prod1", title: "Silk saree" }, { id: "prod2", title: "Cotton scarf" }]}

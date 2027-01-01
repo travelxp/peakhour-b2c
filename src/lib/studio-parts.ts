@@ -51,8 +51,9 @@ export function sayExamples(p: PreviewView, palette: Swatch[], background: boole
   const move = p.wordsPosition === "bottom" ? "up" : "down";
   const length = (t: string) => Array.from(t).length;
   // The api's own rule for "shorter": it steps from the headline shown when that is one of the options, else from the option last picked.
-  const from = p.headline && p.wordingOptions.includes(p.headline) ? p.headline : p.wordingOptions[p.chosenOption ?? -1];
-  const shorter = from !== undefined && p.wordingOptions.some((o) => length(o) < length(from));
+  const headlines = p.wordingOptions.map((o) => o.headline);
+  const from = p.headline && headlines.includes(p.headline) ? p.headline : headlines[p.chosenOption ?? -1];
+  const shorter = from !== undefined && headlines.some((o) => length(o) < length(from));
   const second = [...(shorter ? ["shorter headline"] : []), ...(has.includes("product") ? ["bigger product"] : [])].join(", ");
   return [
     ...(words && colour ? [`Make the ${words} ${colour.name.toLowerCase()} and move the words ${move}`] : []),

@@ -98,7 +98,7 @@ const preview = (i: number, over: Obj = {}) => ({
   layoutVersion: 1,
   liked: false,
   canUndo: false,
-  wordingOptions: [HEADLINES[i], "Open early"],
+  wordingOptions: [{ headline: HEADLINES[i]!, offer: "Starring: the table" }, { headline: "Open early", offer: "Starring: the table" }],
   chosenOption: 0,
   ad: adOf(i),
   ...over,

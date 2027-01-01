@@ -18,7 +18,7 @@ const { TweakPanelView } = await import("./tweak-panel");
 
 const box = { x: 0, y: 0, w: 0.5, h: 0.1 };
 const preview = (over: Partial<PreviewView> = {}) =>
-  ({ id: "p1", index: 0, state: "ready", headline: "Diwali sale", offer: "20% off", cta: "Shop", productId: "a", liked: false, lapsedBecause: null, wordingOptions: ["Diwali sale", "Sale"], chosenOption: 0, canUndo: true, layoutVersion: 1, wordsPosition: "top", productCrop: null, headlineBackdrop: null, parts: [{ part: "product", box, locked: false }, { part: "headline", box, locked: false, color: "#ffffff" }, { part: "offer", box, locked: false, color: "#ffd24a" }], ...over }) as PreviewView;
+  ({ id: "p1", index: 0, state: "ready", headline: "Diwali sale", offer: "20% off", cta: "Shop", productId: "a", liked: false, lapsedBecause: null, wordingOptions: [{ headline: "Diwali sale", offer: "20% off" }, { headline: "Sale" }], chosenOption: 0, canUndo: true, layoutVersion: 1, wordsPosition: "top", productCrop: null, headlineBackdrop: null, parts: [{ part: "product", box, locked: false }, { part: "headline", box, locked: false, color: "#ffffff" }, { part: "offer", box, locked: false, color: "#ffd24a" }], ...over }) as PreviewView;
 const palette = [{ key: "gold", name: "Gold", hex: "#FFD24A" }, { key: "red", name: "Deep red", hex: "#e63946" }];
 type Say = Omit<SayChangeProps, "background" | "onUndo">;
 const quoted = (over = {}) => ({ available: true, open: false, onOpen: () => {}, onCancel: () => {}, onConfirm: () => {}, onClearRefusal: () => {}, quote: { state: "quote" as const, peaks: 55, onRetry: () => {} }, left: null, pending: false, ...over });
@@ -130,10 +130,10 @@ describe("★the examples only ask for what this picture has, because a request 
     expect(sayExamples(preview(), palette, true)).toEqual(["Make the offer deep red and move the words down", "Shorter headline, bigger product", "Put it on a beach"]);
   });
   it("leaves out a product, a shorter headline, a background and a colour that are not there", () => {
-    const bare = preview({ parts: [{ part: "headline", box, locked: false, color: "#ffffff" }], wordingOptions: ["Diwali sale"], wordsPosition: "bottom" });
+    const bare = preview({ parts: [{ part: "headline", box, locked: false, color: "#ffffff" }], wordingOptions: [{ headline: "Diwali sale" }], wordsPosition: "bottom" });
     expect(sayExamples(bare, palette, false)).toEqual(["Make the headline gold and move the words up"]);
     // their own headline, longer than both options, but the shortest option is the one picked: the api has nothing to step down to
-    const own = preview({ headline: "The big Diwali sale starts today", wordingOptions: ["Sale now", "Diwali sale is here"], chosenOption: 0 });
+    const own = preview({ headline: "The big Diwali sale starts today", wordingOptions: [{ headline: "Sale now" }, { headline: "Diwali sale is here" }], chosenOption: 0 });
     expect(sayExamples(own, [], false)).toEqual(["Bigger product"]);
     expect(sayExamples({ ...own, chosenOption: 1 }, [], false)).toEqual(["Shorter headline, bigger product"]);
     expect(sayExamples(bare, [{ key: "x", name: "#112233", hex: "#112233" }], false)).toEqual([]);

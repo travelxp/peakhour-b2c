@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { adCaption, adThing, adWords, laterDays } from "@/lib/studio-ads";
+import { adCaption, adThing, adThingOf, adWords, laterDays } from "@/lib/studio-ads";
 import type { PreviewView } from "@/lib/api/creative-studio";
 import { ADS_COPY, EASY_COPY } from "@/lib/studio-easy-copy";
 
@@ -35,5 +35,17 @@ describe("designed ads helpers", () => {
     expect(EASY_COPY.makingTitle(4, "")).toBe("Making 4 options for your post");
     expect(EASY_COPY.makingTitle(4, "Gift box")).toBe("Making 4 options for your Gift box post");
     expect(ADS_COPY.makingMore(2, "")).toBe("Making 2 more ads for your post");
+  });
+});
+
+describe("adThingOf: the product one ad is named by", () => {
+  it("one product the ad shows is its name, whatever the set's first product is", () => {
+    expect(adThingOf({ products: ["Arlo Organic Coffee Table"] }, "Arlo Artisan Console Table")).toBe("Arlo Organic Coffee Table");
+  });
+  it("several products are no one name, and an api that does not say keeps the set's", () => {
+    expect(adThingOf({ products: ["A", "B"] }, "A")).toBe("");
+    expect(adThingOf({}, "A")).toBe("A");
+    expect(adThingOf({ products: [] }, "A")).toBe("A");
+    expect(adThingOf(null, "A")).toBe("A");
   });
 });
