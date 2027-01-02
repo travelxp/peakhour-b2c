@@ -184,6 +184,7 @@ function EmailCard({ month }: { month: string }) {
             <label htmlFor="peaks-monthly-email" className="text-sm">
               <span className="block font-semibold">Email me this summary each month</span>
               <span className="text-muted-foreground">Each owner and admin chooses for themselves. On to begin with.</span>
+              {read.data.on && read.data.accountOff ? <span className="block font-medium">Your account emails are off, so this is not sent.</span> : null}
             </label>
             <Switch id="peaks-monthly-email" checked={read.data.on} disabled={set.isPending} onCheckedChange={(on) => set.mutate(on, { onError: () => toast.error("That was not saved. Try again.") })} />
           </div>

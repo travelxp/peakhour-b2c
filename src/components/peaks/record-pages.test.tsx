@@ -339,6 +339,16 @@ describe("on a phone, sources over every page, unknown plan Peaks and the file",
     expect(tile()).toContain("monthly Peaks not renewed yet this month");
   });
 
+  it("says the email is not sent when account emails are off, only while its own switch is on", () => {
+    const said = (data: object) => {
+      h.email = { read: answered(data), set: { isPending: false, mutate: vi.fn() } };
+      draw(<MonthlySummaryPage />);
+      return host.textContent!.includes("Your account emails are off, so this is not sent.");
+    };
+    expect(said({ on: true, accountOff: true })).toBe(true);
+    expect([said({ on: true, accountOff: false }), said({ on: true }), said({ on: false, accountOff: true })]).toEqual([false, false, false]);
+  });
+
   it("offers no file while the month runs, and the file says when it is so far or estimated", () => {
     const button = () => [...host.querySelectorAll("button")].find((b) => b.textContent === "Download")!;
     h.summary = answered({ ...figures, running: true });

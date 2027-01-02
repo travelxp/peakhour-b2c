@@ -52,6 +52,8 @@ export function useMonthZone() {
 
 export interface MonthlyEmail {
   on: boolean;
+  /** Their "Your account" emails are off, so this one is not sent even when `on`. */
+  accountOff?: boolean;
   /** The words last month's email would say; absent when nothing was charged, null when they could not be read. */
   preview?: { subject: string; lines: string[] } | null;
 }
