@@ -1,10 +1,9 @@
 "use client";
 
 import type { PeaksWindowData } from "@/lib/peaks-window";
-import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "@/lib/api";
 import { useAuth } from "@/providers/auth-provider";
-import type { ChargePage } from "@/lib/charge-record";
 
 // ── Response types ─────────────────────────────────────────────────────────
 
@@ -205,23 +204,6 @@ export function useCreditsRateCard() {
     queryFn: () => api.get<{ useCases: RateCardUseCase[] }>("/v1/dashboard/credits/rate-card"),
     enabled: isAuthenticated,
     staleTime: 5 * 60_000,
-  });
-}
-
-/**
- * The charge-by-charge record (`GET /v1/dashboard/credits/charges`), a page at a
- * time, newest first. One line per charge; a refunded charge stays one line.
- */
-export function useCreditCharges() {
-  const { isAuthenticated, org } = useAuth();
-  return useInfiniteQuery({
-    queryKey: [CREDITS_KEY, "charges", org?._id ?? null],
-    queryFn: ({ pageParam }) =>
-      api.get<ChargePage>("/v1/dashboard/credits/charges", pageParam ? { before: pageParam } : undefined),
-    initialPageParam: undefined as string | undefined,
-    getNextPageParam: (last) => last.next ?? undefined,
-    enabled: isAuthenticated && !!org?._id,
-    staleTime: 60_000,
   });
 }
 

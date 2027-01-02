@@ -21,7 +21,9 @@ vi.mock("@/components/dashboard/shopper-cap-card", () => ({ ShopperCapCard: () =
 vi.mock("@/components/peaks/peaks-overview", () => ({ PeaksOverview: () => <div data-testid="overview" /> }));
 vi.mock("@/hooks/use-inbox-desk", () => ({ useTeamTimeZone: () => h.zone }));
 vi.mock("@/components/console/window-picker", () => ({ WindowPicker: () => <div data-testid="window-picker" /> }));
-vi.mock("@/components/peaks/charge-record-card", () => ({ ChargeRecordCard: () => null }));
+vi.mock("@/components/peaks/shopper-charges-card", () => ({ ShopperChargesCard: () => null }));
+vi.mock("@/components/peaks/record-links-card", () => ({ RecordLinksCard: () => null }));
+vi.mock("@/components/peaks/record-parts", () => ({ PeaksTabs: () => null }));
 vi.mock("@/hooks/use-peaks-packs", async (orig) => ({ ...(await orig<typeof import("@/hooks/use-peaks-packs")>()), usePeaksPacks: () => ({ isLoading: false, isError: false, data: { countryStatus: "live", packs: [] } }) }));
 vi.mock("@/hooks/use-credits", async (orig) => ({
   ...(await orig<typeof import("@/hooks/use-credits")>()),

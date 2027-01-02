@@ -67,6 +67,9 @@ export const DELEGATES: Record<string, string> = {
   "growth/campaigns/new/plan/page.tsx": "components/growth-campaign/plan-screen.tsx",
   "growth/campaigns/[id]/page.tsx": "components/growth-campaign/campaign-edit-screen.tsx",
   "growth/campaigns/[id]/started/page.tsx": "components/growth-campaign/started-screen.tsx",
+  // Peaks record: each screen opens the shared PeaksPageFrame (shell, header and tabs).
+  "peaks/charges/page.tsx": "components/peaks/every-charge.tsx",
+  "peaks/monthly/page.tsx": "components/peaks/monthly-summary.tsx",
   // Presence.
   "presence/page.tsx": "components/presence/presence-overview.tsx",
   "presence/listing/page.tsx": "components/presence/listing-page.tsx",
@@ -308,7 +311,12 @@ describe("every page has a shell", () => {
     expect(pageSource, `${page} should import ${base}`).toContain(base);
     // PresenceFrame is the Presence pages' one frame: it renders PageShell and PageHeader for each of them.
     const sf = parse(readFileSync(join(SRC, component), "utf8"));
-    expect(hasJsx(sf, "PageShell") || hasJsx(sf, "PresenceFrame"), `${component} must render <PageShell>`).toBe(true);
+    expect(hasJsx(sf, "PageShell") || hasJsx(sf, "PresenceFrame") || hasJsx(sf, "PeaksPageFrame"), `${component} must render <PageShell>`).toBe(true);
+  });
+
+  it("the Peaks record's PeaksPageFrame renders the shell and the header", () => {
+    const sf = parse(readFileSync(join(SRC, "components/peaks/record-parts.tsx"), "utf8"));
+    expect([hasJsx(sf, "PageShell"), hasJsx(sf, "PageHeader")]).toEqual([true, true]);
   });
 });
 
