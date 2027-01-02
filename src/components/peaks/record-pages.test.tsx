@@ -17,7 +17,7 @@ vi.mock("next/link", () => ({ default: ({ href, children, ...rest }: { href: str
 vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(h.search), usePathname: () => "/dashboard/peaks/charges", useRouter: () => ({ replace: vi.fn() }) }));
 vi.mock("sonner", () => ({ toast: { error: vi.fn() } }));
 vi.mock("@/components/support/report-this-button", () => ({ ReportThisButton: () => null }));
-vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ businesses: [{ _id: "k", name: "Kochi" }, { _id: "t", name: "Thrissur" }] }) }));
+vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ businesses: [{ _id: "k", name: "Harbour" }, { _id: "t", name: "Uptown" }] }) }));
 vi.mock("@/hooks/use-peaks-record", async (orig) => ({
   ...(await orig<typeof import("@/hooks/use-peaks-record")>()),
   useMonthZone: () => h.zone,
@@ -30,16 +30,16 @@ vi.mock("@/hooks/use-peaks-record", async (orig) => ({
 const { EveryCharge } = await import("./every-charge");
 const { MonthlySummaryPage } = await import("./monthly-summary");
 
-const line = (over: Partial<RecordLine> = {}): RecordLine => ({ id: "r1", at: "2026-12-31T09:02:00.000Z", task: "Blog draft", credits: 250, kind: "charge", status: "charged", businessName: "Kochi", scope: "business", startedBy: { kind: "person", name: "Anjali" }, area: "content", ...over });
+const line = (over: Partial<RecordLine> = {}): RecordLine => ({ id: "r1", at: "2026-12-31T09:02:00.000Z", task: "Blog draft", credits: 250, kind: "charge", status: "charged", businessName: "Harbour", scope: "business", startedBy: { kind: "person", name: "Sam" }, area: "content", ...over });
 const figures: MonthlySummary = {
   month: "2026-12",
   timeZone: "Asia/Kolkata",
   running: false,
-  businesses: [{ id: "k", name: "Kochi" }, { id: "t", name: "Thrissur" }],
+  businesses: [{ id: "k", name: "Harbour" }, { id: "t", name: "Uptown" }],
   totals: { charged: 6730, givenBack: 150, givenBackLines: 1, used: 6580, pieces: 412, byPerson: 3820, estimated: false },
   freeJobs: 96,
   added: { plan: null, bought: 0, bonus: 0 },
-  byBusiness: [{ id: "k", scope: "business", name: "Kochi", peaks: 4730 }],
+  byBusiness: [{ id: "k", scope: "business", name: "Harbour", peaks: 4730 }],
   byStarter: [{ kind: "peakhour", peaks: 2910 }],
   byArea: [{ area: "support", peaks: 620 }],
   jobs: [{ useCase: "a", name: "Draft a post", area: "content", times: 46, peaks: 1840, previousTimes: 40 }],
@@ -58,10 +58,10 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2027-01-02T06:00:00Z"));
   h.search = "month=2026-12";
-  h.zone = answered({ timeZone: "Asia/Kolkata", own: true, businessName: "Kochi" });
+  h.zone = answered({ timeZone: "Asia/Kolkata", own: true, businessName: "Harbour" });
   h.record = pages([line()]);
   h.summary = answered(figures);
-  h.email = { read: answered({ on: true, preview: { subject: "Table Story used 6,580 Peaks in December 2026", lines: ["They paid for 412 pieces of work."] } }), set: { isPending: false, mutate: vi.fn() } };
+  h.email = { read: answered({ on: true, preview: { subject: "Sample Goods used 6,580 Peaks in December 2026", lines: ["They paid for 412 pieces of work."] } }), set: { isPending: false, mutate: vi.fn() } };
 });
 afterEach(() => {
   if (root) act(() => root!.unmount());
@@ -81,12 +81,12 @@ describe("Every charge", () => {
   it("lists the line with its business, who started it and the time in the business's zone, with the month's totals", () => {
     const out = draw(<EveryCharge />);
     expect(out).toContain("Blog draft");
-    expect(out).toContain("Anjali");
+    expect(out).toContain("Sam");
     expect(out).toContain("31 Dec, 14:32");
     expect(out).toContain("-250");
     expect(out).toContain("412 pieces of work");
     expect(out).toContain("96 jobs");
-    expect(out).toContain("Thrissur");
+    expect(out).toContain("Uptown");
     expect(host.querySelectorAll('[data-slot="peaks-amount"]').length).toBeGreaterThan(1);
     expect(out).not.toMatch(/[₹£$]|AI credit/);
     expect(out).not.toContain("this record is partial");
@@ -134,7 +134,7 @@ describe("Every charge", () => {
   });
 
   it("names the zone months are counted in, the account's", () => {
-    expect(draw(<EveryCharge />)).toContain("Months are counted in Asia/Kolkata time, the time zone of Kochi.");
+    expect(draw(<EveryCharge />)).toContain("Months are counted in Asia/Kolkata time, the time zone of Harbour.");
   });
 
   it("draws nothing dated until that zone is read", () => {
@@ -201,7 +201,7 @@ describe("Monthly summary", () => {
     expect(out).toContain("Inbox");
     expect(out).toContain("Blog draft now costs 155 Peaks");
     expect(out).toContain("Not recorded");
-    expect(out).toContain("Table Story used 6,580 Peaks");
+    expect(out).toContain("Sample Goods used 6,580 Peaks");
     expect(host.querySelector('[role="switch"]')?.getAttribute("aria-checked")).toBe("true");
     expect(out).not.toMatch(/[₹£$]|AI credit/);
   });
@@ -270,7 +270,7 @@ describe("Monthly summary: what was kept, and what could not be read", () => {
   });
 
   it("draws every amount in the email's preview with the Peaks icon", () => {
-    h.email = { read: answered({ on: true, preview: { subject: "Table Story used 400 Peaks in December 2026", lines: ["Kochi used \uE0B0200 and Thrissur \uE0B0200."] } }), set: { isPending: false, mutate: vi.fn() } };
+    h.email = { read: answered({ on: true, preview: { subject: "Sample Goods used 400 Peaks in December 2026", lines: ["Harbour used \uE0B0200 and Uptown \uE0B0200."] } }), set: { isPending: false, mutate: vi.fn() } };
     draw(<MonthlySummaryPage />);
     const card = host.querySelector('[aria-label="The email"]')!;
     expect(card.querySelectorAll('[data-slot="peaks-amount"]')).toHaveLength(3);
@@ -285,6 +285,69 @@ describe("Monthly summary: what was kept, and what could not be read", () => {
 
   it("the file never says a negative use, like the page", () => {
     expect(summaryCsv({ ...figures, totals: { ...figures.totals!, used: -40 } })).toContain('"Peaks used",0');
+  });
+});
+
+describe("on a phone, sources over every page, unknown plan Peaks and the file", () => {
+  const added = (over: Record<string, unknown>) => ({ plan: 5000, planStatus: "recorded", bought: 500, packsStatus: "ok", bonus: 0, ...over });
+  const tile = () => [...host.querySelectorAll('[data-slot="tile"]')].find((t) => t.textContent!.startsWith("Added"))!.textContent!;
+  const hidden = (el: Element) => el.className.split(" ").includes("hidden") && el.className.includes("sm:table-cell");
+
+  it("a line on a phone is the work, its Peaks and status, with the rest on a second line", () => {
+    draw(<EveryCharge />);
+    const table = host.querySelector("table")!;
+    expect(table.className.split(" ")).not.toContain("min-w-160");
+    expect([...table.querySelectorAll("thead th")].filter((c) => !hidden(c)).map((c) => c.textContent)).toEqual(["What was done", "Peaks"]);
+    const shown = [...table.querySelectorAll("tbody tr td")].filter((c) => !hidden(c));
+    expect(shown).toHaveLength(2);
+    expect(shown[0].querySelector('[data-slot="line-more"]')!.textContent).toBe("31 Dec, 14:32 · Harbour · Sam");
+    expect(shown[1].textContent).toContain("-250");
+    expect(shown[1].textContent).toContain("Charged");
+  });
+
+  it("the most used jobs on a phone are the job, times and Peaks", () => {
+    draw(<MonthlySummaryPage />);
+    const table = host.querySelector('[aria-label="Most used jobs"] table')!;
+    expect(table.className.split(" ")).not.toContain("min-w-136");
+    expect([...table.querySelectorAll("thead th")].filter((c) => !hidden(c)).map((c) => c.textContent)).toEqual(["Job", "Times", "Peaks"]);
+    expect([...table.querySelectorAll("tbody tr td")].filter((c) => !hidden(c))).toHaveLength(3);
+  });
+
+  it("a tile has no stray dash before a figure that is not a change", () => {
+    draw(<MonthlySummaryPage />);
+    for (const t of [...host.querySelectorAll('[data-slot="tile"]')].filter((el) => /^(Pieces of work|Started by your team)/.test(el.textContent!))) {
+      expect(t.textContent).not.toContain("–");
+      expect(t.textContent).toContain("Peaks");
+    }
+  });
+
+  it("a later page that could not read a source is said", () => {
+    h.record = { ...answered({ pages: [{ charges: [line()], next: "a", added: { plan: "recorded", packs: "ok" } }, { charges: [], next: null, added: { plan: "recorded", packs: "unavailable" } }] }), hasNextPage: false };
+    expect(draw(<EveryCharge />)).toContain("Some Peaks added could not be read");
+  });
+
+  it("shows no figure while the plan's part is not known", () => {
+    h.summary = answered({ ...figures, added: added({ plan: null, planStatus: "current_period_only", bought: 0 }) });
+    draw(<EveryCharge />);
+    expect(tile()).toBe("AddedMonthly Peaks not recorded");
+  });
+
+  it("says a plan that has not renewed this month apart from one not recorded", () => {
+    h.summary = answered({ ...figures, added: added({ plan: null, planStatus: "not_renewed_yet" }) });
+    draw(<EveryCharge />);
+    expect(tile()).toContain("+500");
+    expect(tile()).toContain("monthly Peaks not renewed yet this month");
+  });
+
+  it("offers no file while the month runs, and the file says when it is so far or estimated", () => {
+    const button = () => [...host.querySelectorAll("button")].find((b) => b.textContent === "Download")!;
+    h.summary = answered({ ...figures, running: true });
+    draw(<MonthlySummaryPage />);
+    expect(button().disabled).toBe(true);
+    const csv = summaryCsv({ ...figures, running: true, totals: { ...figures.totals!, estimated: true } });
+    expect(csv).toContain("So far: this month is still running");
+    expect(csv).toContain("Includes estimates");
+    expect(summaryCsv(figures)).not.toMatch(/So far|estimates/);
   });
 });
 

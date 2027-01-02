@@ -126,6 +126,16 @@ export interface RecordRow {
 
 const byItself = (l: RecordLine) => l.kind === "charge" && l.status === "charged" && (l.startedBy?.kind === "peakhour" || l.startedBy?.kind === "shopper");
 
+/** What of the "Added" lines could be read, over EVERY page loaded: a later page that failed is not hidden by a first that did not. */
+export function addedSources(pages: RecordPage[]): RecordPage["added"] {
+  const all = pages.flatMap((p) => (p.added ? [p.added] : []));
+  if (!all.length) return undefined;
+  return {
+    plan: all.some((a) => a.plan === "unavailable") ? "unavailable" : all[0].plan,
+    packs: all.some((a) => a.packs === "unavailable") ? "unavailable" : all.some((a) => a.packs === "incomplete") ? "incomplete" : "ok",
+  };
+}
+
 /** One row a line, except that a day's same work started by Peakhour or by shoppers, for one business, is one row. Order is the record's (newest first). */
 export function recordRows(lines: RecordLine[], timeZone: string): RecordRow[] {
   const rows: RecordRow[] = [];
@@ -183,8 +193,10 @@ export function businessPhrase(businesses: Array<{ id: string; name: string }> |
 export function summaryCsv(s: MonthlySummary): string {
   const unread = "Could not be read";
   const rows: Array<Array<string | number>> = [["Monthly Peaks summary", monthName(s.month)]];
+  if (s.running) rows.push(["Note", "So far: this month is still running"]);
   if (s.partialBefore) rows.push(["Note", "This record is partial: the figures are at least these"]);
   const t = s.totals;
+  if (t?.estimated) rows.push(["Note", "Includes estimates: some amounts were not recorded exactly"]);
   rows.push([], ["Charged for work", t ? t.charged : unread], ["Given back", t ? t.givenBack : unread], ["Peaks used", t ? Math.max(0, t.used) : unread], ["Pieces of work", t ? t.pieces : unread], ["Free jobs", s.freeJobs ?? unread]);
   rows.push([], ["Job", "Area", "Times", "Peaks"]);
   if (s.jobs) for (const j of s.jobs) rows.push([j.name, areaLabel(j.area), j.times, j.peaks]);

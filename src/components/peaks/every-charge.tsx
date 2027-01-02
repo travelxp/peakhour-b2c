@@ -17,7 +17,7 @@ import { openFeedback } from "@/lib/dashboard-events";
 import { CHARGES_CSV_PATH, chargeAmount, chargeAmountSpoken } from "@/lib/charge-record";
 import { PeaksAmount } from "@/components/peaks/peaks-text";
 import { fmtNum } from "@/lib/number-format";
-import { AREA_LABELS, MONTH_RE, areaLabel, lineClock, lineDay, monthIn, monthName, recordParams, recordRows, starterWords, statusOf, type RecordFilters, type RecordLine, type RecordRow } from "@/lib/peaks-record";
+import { AREA_LABELS, MONTH_RE, addedSources, areaLabel, lineClock, lineDay, monthIn, monthName, recordParams, recordRows, starterWords, statusOf, type RecordFilters, type RecordLine, type RecordRow } from "@/lib/peaks-record";
 
 const STARTED = [
   { key: "", label: "Anyone" },
@@ -95,13 +95,11 @@ function Row({ row, zone, atEdge }: { row: RecordRow; zone: string; atEdge: bool
   const total = row.lines.reduce((n, l) => n + l.credits, 0);
   const status = statusOf(first);
   const estimated = row.lines.some((l) => l.estimated);
+  const when = `${lineDay(first.at, zone)}${group ? "" : `, ${lineClock(first.at, zone)}`}`;
   return (
     <>
       <tr className="border-t align-top" data-line-kind={first.kind}>
-        <td className="whitespace-nowrap px-3 py-2 text-muted-foreground">
-          {lineDay(first.at, zone)}
-          {group ? "" : `, ${lineClock(first.at, zone)}`}
-        </td>
+        <td className="hidden whitespace-nowrap px-3 py-2 text-muted-foreground sm:table-cell">{when}</td>
         <td className="px-3 py-2">
           <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)} className="text-left font-semibold underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-ring">
             {first.task}
@@ -112,20 +110,26 @@ function Row({ row, zone, atEdge }: { row: RecordRow; zone: string; atEdge: bool
               {fmtNum(row.lines.length)} times through the day{atEdge ? " so far" : ""}
             </span>
           ) : null}
+          {/* ★ON A PHONE the other columns are a second line, so the work, its Peaks and its status are read without scrolling sideways. */}
+          <span data-slot="line-more" className="block text-micro text-muted-foreground sm:hidden">
+            {when} · {businessOf(first)} · {starterWords(first.startedBy)}
+          </span>
         </td>
-        <td className="px-3 py-2">{businessOf(first)}</td>
-        <td className="px-3 py-2">{starterWords(first.startedBy)}</td>
+        <td className="hidden px-3 py-2 sm:table-cell">{businessOf(first)}</td>
+        <td className="hidden px-3 py-2 sm:table-cell">{starterWords(first.startedBy)}</td>
         <td className="px-3 py-2 text-right tabular-nums">
           {first.kind === "free" ? "Free" : first.kind === "not_charged" ? <Amount value={0} /> : <><Signed credits={total} />{estimated ? <span className="block text-micro text-muted-foreground">estimate</span> : null}</>}
+          <span className="mt-1 block sm:hidden">
+            <StatusPill tone={status.tone}>{status.label}</StatusPill>
+          </span>
         </td>
-        <td className="px-3 py-2">
+        <td className="hidden px-3 py-2 sm:table-cell">
           <StatusPill tone={status.tone}>{status.label}</StatusPill>
         </td>
       </tr>
       {open ? (
         <tr className="bg-muted/40">
-          <td />
-          <td colSpan={5} className="px-3 py-3">
+          <td colSpan={6} className="px-3 py-3 sm:pl-28">
             <div className="space-y-4">
               {row.lines.map((l) => (
                 <Detail key={`${l.kind}:${l.id}`} line={l} zone={zone} />
@@ -160,6 +164,7 @@ function Record({ zone, filters, set }: { zone: string; filters: RecordFilters; 
   });
   const rows = recordRows(lines, zone);
   const page = record.data?.pages[0];
+  const sources = addedSources(record.data?.pages ?? []);
   const s = summary.data;
   const name = monthName(filters.month, true);
   const unread = "Couldn't be read";
@@ -167,7 +172,9 @@ function Record({ zone, filters, set }: { zone: string; filters: RecordFilters; 
   const addedKnown = added ? (added.plan ?? 0) + (added.bought ?? 0) + (added.bonus ?? 0) : 0;
   // ★A PART THAT COULD NOT BE READ makes no figure: a sum of the rest would read as the whole.
   const addedUnread = !!added && (added.planStatus === "unavailable" || added.bought === null || added.bonus === null);
-  const addedNote = added?.packsStatus === "incomplete" ? "some purchases are missing" : added?.plan === null ? "monthly Peaks for this month are not recorded" : "monthly Peaks and packs";
+  // ★NO FIGURE while the plan's part is unknown. A plan that has not renewed yet this month, or meters none, is known: it added nothing so far.
+  const planUnknown = !!added && added.plan === null && added.planStatus !== "not_renewed_yet" && added.planStatus !== "not_applicable";
+  const addedNote = added?.packsStatus === "incomplete" ? "some purchases are missing" : added?.planStatus === "not_renewed_yet" ? "monthly Peaks not renewed yet this month" : "monthly Peaks and packs";
   const filtered = !!(filters.business || filters.area || filters.startedBy || filters.kind || filters.q);
 
   return (
@@ -186,7 +193,9 @@ function Record({ zone, filters, set }: { zone: string; filters: RecordFilters; 
               ? { na: filters.business ? "Counted for the whole account" : unread }
               : addedUnread
                 ? { na: unread }
-                : { value: <Amount value={addedKnown} sign="+" />, source: addedNote })}
+                : planUnknown
+                  ? { na: "Monthly Peaks not recorded" }
+                  : { value: <Amount value={addedKnown} sign="+" />, source: addedNote })}
           />
           <Tile label="Free work" {...(s.freeJobs === null ? { na: unread } : { value: `${fmtNum(s.freeJobs)} jobs`, source: "Ask Peakhour and setup, never charged" })} />
         </div>
@@ -203,7 +212,7 @@ function Record({ zone, filters, set }: { zone: string; filters: RecordFilters; 
       </div>
 
       {page?.completeFrom && page.partialBefore ? <PartialNotice completeFrom={page.completeFrom} timeZone={zone} /> : null}
-      {page?.added && (page.added.packs !== "ok" || page.added.plan === "unavailable") ? (
+      {sources && (sources.packs !== "ok" || sources.plan === "unavailable") ? (
         <p role="status" className="text-sm text-muted-foreground">Some Peaks added could not be read, so those lines may be missing.</p>
       ) : null}
 
@@ -235,15 +244,15 @@ function Record({ zone, filters, set }: { zone: string; filters: RecordFilters; 
             <span className="text-micro text-muted-foreground">newest first · times in {zone} time</span>
           </div>
           <div role="region" aria-label="Charges" tabIndex={0} className="overflow-x-auto focus-visible:outline-2 focus-visible:outline-ring">
-            <table className="w-full min-w-160 text-sm">
+            <table className="w-full text-sm sm:min-w-160">
               <thead>
                 <tr className="border-t text-left text-micro text-muted-foreground">
-                  <th className="px-3 py-2 font-medium">When</th>
+                  <th className="hidden px-3 py-2 font-medium sm:table-cell">When</th>
                   <th className="px-3 py-2 font-medium">What was done</th>
-                  <th className="px-3 py-2 font-medium">Business</th>
-                  <th className="px-3 py-2 font-medium">Started by</th>
+                  <th className="hidden px-3 py-2 font-medium sm:table-cell">Business</th>
+                  <th className="hidden px-3 py-2 font-medium sm:table-cell">Started by</th>
                   <th className="px-3 py-2 text-right font-medium">Peaks</th>
-                  <th className="px-3 py-2 font-medium">Status</th>
+                  <th className="hidden px-3 py-2 font-medium sm:table-cell">Status</th>
                 </tr>
               </thead>
               <tbody>

@@ -81,30 +81,33 @@ function Jobs({ s }: { s: Summary }) {
       ) : (
         <>
           <div role="region" aria-label="Most used jobs" tabIndex={0} className="overflow-x-auto focus-visible:outline-2 focus-visible:outline-ring">
-            <table className="w-full min-w-136 text-sm">
+            <table className="w-full text-sm sm:min-w-136">
               <thead>
                 <tr className="border-t text-left text-micro text-muted-foreground">
                   <th className="px-3.5 py-2 font-medium">Job</th>
-                  <th className="px-3 py-2 font-medium">Area</th>
+                  <th className="hidden px-3 py-2 font-medium sm:table-cell">Area</th>
                   <th className="px-3 py-2 text-right font-medium">Times</th>
-                  <th className="px-3 py-2 text-right font-medium">Peaks each</th>
+                  <th className="hidden px-3 py-2 text-right font-medium sm:table-cell">Peaks each</th>
                   <th className="px-3 py-2 text-right font-medium">Peaks</th>
-                  <th className="px-3.5 py-2 text-right font-medium">vs {before}</th>
+                  <th className="hidden px-3.5 py-2 text-right font-medium sm:table-cell">vs {before}</th>
                 </tr>
               </thead>
               <tbody>
                 {shown.map((j) => (
                   <tr key={j.useCase ?? j.name} className="border-t">
-                    <td className="px-3.5 py-2">{j.name}</td>
-                    <td className="px-3 py-2">{areaLabel(j.area)}</td>
+                    <td className="px-3.5 py-2">
+                      {j.name}
+                      <span className="block text-micro text-muted-foreground sm:hidden">{areaLabel(j.area)}</span>
+                    </td>
+                    <td className="hidden px-3 py-2 sm:table-cell">{areaLabel(j.area)}</td>
                     <td className="px-3 py-2 text-right tabular-nums">{fmtNum(j.times)}</td>
-                    <td className="px-3 py-2 text-right tabular-nums">
+                    <td className="hidden px-3 py-2 text-right tabular-nums sm:table-cell">
                       <Amount value={Math.round(j.peaks / j.times)} />
                     </td>
                     <td className="px-3 py-2 text-right tabular-nums">
                       <Amount value={j.peaks} />
                     </td>
-                    <td className="px-3.5 py-2 text-right">{timesChange(j.times, j.previousTimes) || "Not compared"}</td>
+                    <td className="hidden px-3.5 py-2 text-right sm:table-cell">{timesChange(j.times, j.previousTimes) || "Not compared"}</td>
                   </tr>
                 ))}
               </tbody>
@@ -239,8 +242,12 @@ function Figures({ s, zone, business, open }: { s: Summary; zone: string; busine
           {...(t
             ? {
                 value: fmtNum(t.pieces),
-                ...(t.pieces ? { delta: { value: <>about <Amount value={Math.round(t.charged / t.pieces)} /> Peaks each</>, tone: "flat" as const, srWord: "" } } : {}),
-                source: s.freeJobs === null ? "free jobs couldn't be read" : `plus ${fmtNum(s.freeJobs)} free jobs`,
+                source: (
+                  <>
+                    {t.pieces ? <span className="block">about <Amount value={Math.round(t.charged / t.pieces)} /> Peaks each</span> : null}
+                    <span className="block">{s.freeJobs === null ? "free jobs couldn't be read" : `plus ${fmtNum(s.freeJobs)} free jobs`}</span>
+                  </>
+                ),
               }
             : { na: UNREAD })}
         />
@@ -248,7 +255,15 @@ function Figures({ s, zone, business, open }: { s: Summary; zone: string; busine
           label="Started by your team"
           {...(t
             ? t.charged > 0
-              ? { value: `${Math.round((t.byPerson / t.charged) * 100)}%`, delta: { value: <><Amount value={t.byPerson} /> Peaks</>, tone: "flat" as const, srWord: "" }, ...(byPeakhourOnly ? { source: "the rest Peakhour did by itself" } : {}) }
+              ? {
+                  value: `${Math.round((t.byPerson / t.charged) * 100)}%`,
+                  source: (
+                    <>
+                      <span className="block"><Amount value={t.byPerson} /> Peaks</span>
+                      {byPeakhourOnly ? <span className="block">the rest Peakhour did by itself</span> : null}
+                    </>
+                  ),
+                }
               : { na: "Nothing was charged" }
             : { na: UNREAD })}
         />
@@ -270,7 +285,7 @@ function Figures({ s, zone, business, open }: { s: Summary; zone: string; busine
         <Card title={`Your Peaks in ${name}`} note={`1–${lastDay} ${name.slice(0, 3)}`}>
           {s.added ? (
             <>
-              <Line label="Monthly Peaks" value={s.added.plan === null ? (s.added.planStatus === "unavailable" ? UNREAD : "Not recorded") : <Amount value={s.added.plan} sign="+" />} />
+              <Line label="Monthly Peaks" value={s.added.plan === null ? (s.added.planStatus === "unavailable" ? UNREAD : s.added.planStatus === "not_renewed_yet" ? "Not renewed yet" : s.added.planStatus === "not_applicable" ? "None on this plan" : "Not recorded") : <Amount value={s.added.plan} sign="+" />} />
               <Line
                 label={<>Peaks you bought{s.added.packsStatus === "incomplete" ? <span className="block text-micro text-muted-foreground">Some purchases are missing</span> : null}</>}
                 value={s.added.bought === null ? UNREAD : <Amount value={s.added.bought} sign="+" />}
@@ -394,10 +409,12 @@ function Body({ zone, month, business, set }: { zone: string; month: string; bus
   );
 }
 
-function SummaryDownload({ month, business }: { month: string; business: string }) {
+function SummaryDownload({ month, business, running }: { month: string; business: string; running: boolean }) {
   const summary = useMonthlySummary(month, business, true);
+  // ★NO FILE WHILE THE MONTH RUNS: the page shows no summary of it either.
+  const data = running || summary.data?.running ? undefined : summary.data;
   return (
-    <Button variant="outline" size="sm" className="gap-2" disabled={!summary.data} onClick={() => summary.data && downloadText(summaryCsv(summary.data), `peaks-summary-${month}.csv`, "text/csv;charset=utf-8")}>
+    <Button variant="outline" size="sm" className="gap-2" disabled={!data} onClick={() => data && downloadText(summaryCsv(data), `peaks-summary-${month}.csv`, "text/csv;charset=utf-8")}>
       <Download className="size-4" aria-hidden />
       Download
     </Button>
@@ -437,7 +454,7 @@ export function MonthlySummaryPage() {
         return (
           <div className="flex flex-wrap items-center gap-2">
             <MonthPicker month={month} current={monthIn(new Date(), zone)} onChange={(m) => set({ month: m })} />
-            <SummaryDownload month={month} business={business} />
+            <SummaryDownload month={month} business={business} running={month >= monthIn(new Date(), zone)} />
           </div>
         );
       }}
